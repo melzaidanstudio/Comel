@@ -276,6 +276,7 @@ docs/repliz.md        # referensi Repliz API
 | `Kunci Repliz ditolak (401)` | Kunci salah atau Secret Key di-refresh di Repliz; isi ulang |
 | `Paket Repliz … (402)` | API itu butuh paket Gold |
 | `Batas Repliz tercapai (429)` | Tunggu; kurangi jumlah per jam |
+| `Repliz tidak menjawab (timeout …)` / `Gagal menghubungi Repliz (KODE …)` | Gangguan sesaat. Comel mengulang otomatis: baca data hingga 3× (pencarian diberi waktu 60 dtk), sumber lain tetap dicari, dan setelah 2 sumber beruntun gagal sisanya dilewati. Kirim komentar tidak diulang kecuali gagal sebelum terkirim, supaya tidak dobel. Pemulihan tercatat di Log (`repliz`). Kalau terus muncul, cek status Repliz atau jaringan server |
 | Akun "terputus di Repliz" | Dashboard Repliz → Account Integration → Reconnect, lalu *Sinkron dari Repliz* |
 | Preview 0 postingan | Coba kata/tag lain atau longgarkan filter; lihat Log di Dasbor |
 | "metrik belum dicek" | Naikkan *Maks postingan dicek metrik viral* di Pengaturan |

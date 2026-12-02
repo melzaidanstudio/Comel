@@ -25,6 +25,7 @@ import {
 } from './repliz';
 import type { Provider } from './db/schema';
 import { fetchPostPage } from './scraper';
+import { isAccountLevel, isNetworkError, searchSources } from './search-sources';
 import { getSettings } from './settings';
 import { recordTags } from './tags';
 import type { AppSettings, EvaluatedPost, Post } from './types';
@@ -48,12 +49,10 @@ function buildQueries(queries: string[], ast: Ast | null): string[] {
   return [...new Set(q)].slice(0, 8);
 }
 
-/** Error yang membuat percobaan berikutnya pasti gagal juga → hentikan putaran. */
-const isFatal = (e: unknown) => e instanceof ReplizError && [0, 401, 402, 403, 429].includes(e.status);
-/** Error tingkat akun/paket — bukan kesalahan postingan, jadi tidak dicatat sebagai gagal untuk postingan itu. */
-const isAccountLevel = (e: unknown) => e instanceof ReplizError && [401, 402, 403, 429].includes(e.status);
-/** Repliz tidak menjawab saat mengirim: kiriman mungkin sudah masuk. */
-const isUncertain = (e: unknown) => e instanceof ReplizError && e.status === 0;
+/** Saat mengirim: error yang membuat kiriman berikutnya pasti gagal juga (atau Repliz tidak menjawab) → hentikan putaran. */
+const isFatal = (e: unknown) => isAccountLevel(e) || isNetworkError(e);
+/** Repliz tidak menjawab saat mengirim: kiriman mungkin sudah masuk (kecuali gagal sebelum terkirim). */
+const isUncertain = (e: unknown) => isNetworkError(e) && !(e as ReplizError).notSent;
 
 /** Jaga jeda acak (Pengaturan → jeda) sejak kiriman terakhir akun, termasuk dari putaran/pekerjaan lain. */
 async function waitForGap(accountId: number, s: AppSettings) {
@@ -126,17 +125,13 @@ export async function collectCandidates(t: Trigger, a: ThreadsAccount) {
   ];
 
   const seen = new Map<string, Post & { query: string }>();
-  const errors: string[] = [];
-  for (const src of sources) {
-    try {
-      const r = await searchThreads({ accountId: a.replizAccountId, search: src.search, mode: src.mode, sort, ...range });
-      const posts = (r.docs || []).map(contentToPost);
-      await recordTags(posts);
-      for (const p of posts) if (!seen.has(p.code)) seen.set(p.code, { ...p, query: src.label });
-    } catch (e) {
-      if (isFatal(e)) throw e; // kunci salah / paket / limit → semua sumber akan gagal
-      errors.push(`"${src.label}": ${(e as Error).message}`);
-    }
+  const { found, errors } = await searchSources(sources, async (src) => {
+    const r = await searchThreads({ accountId: a.replizAccountId, search: src.search, mode: src.mode, sort, ...range });
+    return (r.docs || []).map(contentToPost);
+  });
+  for (const { src, result: posts } of found) {
+    await recordTags(posts).catch((e) => errors.push(`"${src.label}": gagal mencatat topic tag: ${(e as Error).message}`));
+    for (const p of posts) if (!seen.has(p.code)) seen.set(p.code, { ...p, query: src.label });
   }
   if (!seen.size && errors.length) throw new Error(`Pencarian Repliz gagal — ${errors.join(' | ')}`);
 
