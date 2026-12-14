@@ -129,6 +129,9 @@ export const triggers = pgTable('triggers', {
   excludeUsers: text().notNull().default(''),
   includeReplies: boolean().notNull().default(false),
   languages: text().notNull().default(''), // kode ISO 639-1 dipisah koma, mis. "id"; kosong = semua bahasa
+  // Jelajah otomatis (tanpa kata pencarian/topik): kata pencarian buatan AI dari persona, disimpan sementara
+  autoQueries: jsonb().$type<string[]>().notNull().default([]),
+  autoQueriesAt: tz(),
   // topic tag
   topicTags: text().notNull().default(''),
   excludeTags: text().notNull().default(''),

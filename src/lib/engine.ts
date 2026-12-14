@@ -13,9 +13,10 @@ import {
   type NewAction,
 } from './actions';
 import {
-  checkPost, engagementScore, hasMetricFilter, NO_SOURCE_MESSAGE, parseExpr, parseTagList, positiveTerms, type Ast,
+  checkPost, engagementScore, hasMetricFilter, parseExpr, parseTagList, positiveTerms, type Ast,
 } from './filters';
 import { languageFilter } from './lang';
+import { exploreQueries, pickForRun } from './explore';
 import { generateReply, outputProblem, resolveProvider } from './llm';
 import { withAccountLock } from './locks';
 import { log } from './logger';
@@ -111,17 +112,17 @@ export async function collectCandidates(t: Trigger, a: ThreadsAccount) {
   const ast = parseExpr(t.matchExpr);
   const tagSources = t.tagAsSource ? parseTagList(t.topicTags).slice(0, 6) : [];
   // dengan sumber tag, query otomatis dari ekspresi tidak dipakai (hanya query manual)
-  const queries = buildQueries(t.queries || [], tagSources.length ? null : ast);
-  if (!queries.length && !tagSources.length) {
-    throw new Error(`Trigger ini belum bisa mencari postingan. ${NO_SOURCE_MESSAGE} Buka Edit untuk melengkapinya.`);
-  }
+  let queries = buildQueries(t.queries || [], tagSources.length ? null : ast);
+  // tanpa kata pencarian, ekspresi, dan topic tag → Jelajah otomatis (kata pencarian dari niche akun)
+  const explore = !queries.length && !tagSources.length;
+  if (explore) queries = pickForRun(await exploreQueries(t, a));
 
   const now = nowSec();
   const range = t.maxAgeHours > 0 ? { since: now - t.maxAgeHours * 3600, until: now } : {};
   const sort = t.sortBy === 'newest' ? 'RECENT' as const : 'TOP' as const;
   const sources = [
     ...tagSources.map((tag) => ({ label: `#${tag}`, search: tag, mode: 'TAG' as const })),
-    ...queries.map((q) => ({ label: q, search: q, mode: 'KEYWORD' as const })),
+    ...queries.map((q) => ({ label: explore ? `jelajah: ${q}` : q, search: q, mode: 'KEYWORD' as const })),
   ];
 
   const seen = new Map<string, Post & { query: string }>();

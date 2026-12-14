@@ -18,6 +18,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Switch } from '@/components/ui/switch';
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from '@/components/ui/table';
 import { ago, api, num, useAction, useApi } from '@/lib/client';
+import { hasSearchSource } from '@/lib/filters';
 import { earlyQueries, guessKeyword, isEarlyTrigger, isFood, keywordExpr, title } from '@/lib/recommend';
 
 export default function TriggersPage() {
@@ -70,7 +71,7 @@ export default function TriggersPage() {
                   </div>
                   <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground">
                     <span>Akun: <b className="text-foreground">{accName(t.accountId)}</b></span>
-                    <span>Cari: <b className="text-foreground">{t.queries.join(' · ') || (tags.length && t.tagAsSource ? '(halaman tag)' : '(dari ekspresi)')}</b></span>
+                    <span>Cari: <b className="text-foreground">{t.queries.join(' · ') || (!hasSearchSource(t) ? `Jelajah otomatis${t.autoQueries?.length ? `: ${t.autoQueries.join(' · ')}` : ' (kata disusun AI dari persona)'}` : tags.length && t.tagAsSource ? '(halaman tag)' : '(dari ekspresi)')}</b></span>
                     {t.matchExpr ? <span>Filter: <b className="font-mono text-foreground">{t.matchExpr}</b></span> : null}
                     {t.languages ? <span>Bahasa: <b className="text-foreground">{languagesLabel(t.languages)}</b></span> : null}
                     <span>Viral: <b className="text-foreground">{metrics || 'tanpa syarat'}</b></span>

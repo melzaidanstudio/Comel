@@ -204,5 +204,3 @@ export function hasSearchSource(t: { queries?: string[]; matchExpr?: string; top
   if (t.tagAsSource && parseTagList(t.topicTags || '').length) return true;
   try { const ast = parseExpr(t.matchExpr || ''); return Boolean(ast && positiveTerms(ast).length); } catch { return false; }
 }
-
-export const NO_SOURCE_MESSAGE = 'Isi minimal salah satu: kata pencarian, ekspresi kata kunci, atau topic tag (dengan "Cari juga berdasarkan topic tag" menyala).';

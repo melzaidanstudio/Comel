@@ -11,7 +11,7 @@ import {
 } from './fields';
 import { defaultHoursLabel, type AccountJ, type AppSettings, type ProviderJ, type TagJ, type TriggerJ } from './types';
 
-type Form = Omit<TriggerJ, 'id' | 'createdAt' | 'nextRunAt' | 'lastRunAt' | 'lastStatus' | 'queries'> & { queriesText: string };
+type Form = Omit<TriggerJ, 'id' | 'createdAt' | 'nextRunAt' | 'lastRunAt' | 'lastStatus' | 'queries' | 'autoQueries' | 'autoQueriesAt'> & { queriesText: string };
 
 /**
  * Nilai yang disarankan untuk filter & jadwal (dipakai trigger baru dan tombol "Default").
@@ -47,7 +47,7 @@ export function emptyTrigger(accountId: number): Form {
 }
 
 export function toForm(t: TriggerJ): Form {
-  const { id: _i, createdAt: _c, nextRunAt: _n, lastRunAt: _l, lastStatus: _s, queries, ...rest } = t; // eslint-disable-line @typescript-eslint/no-unused-vars
+  const { id: _i, createdAt: _c, nextRunAt: _n, lastRunAt: _l, lastStatus: _s, autoQueries: _a, autoQueriesAt: _aa, queries, ...rest } = t; // eslint-disable-line @typescript-eslint/no-unused-vars
   return { ...rest, queriesText: (queries || []).join('\n') };
 }
 
@@ -112,7 +112,7 @@ export function TriggerDialog({ open, onOpenChange, initial, editId, accounts, p
 
           <Section title="Kata kunci">
             <TextareaField className="sm:col-span-2" label="Kata pencarian di Threads (satu per baris)" value={f.queriesText} onChange={set('queriesText')} rows={3}
-              placeholder={'kuliner bogor\nmakanan enak bogor'} help="Dicari lewat Repliz (Threads Research). Kosong = diambil dari ekspresi / topic tag." />
+              placeholder={'kuliner bogor\nmakanan enak bogor'} help="Dicari lewat Repliz (Threads Research). Kosong = diambil dari ekspresi / topic tag. Kosongkan juga ekspresi & topic tag untuk Jelajah otomatis: Comel memilih kata pencarian sendiri dari persona akun dan instruksi AI." />
             <TextField className="sm:col-span-2" label="Ekspresi kata kunci (filter teks)" value={f.matchExpr} onChange={set('matchExpr')}
               placeholder='kuliner AND (bogor OR "kota hujan") -promo' help="AND/DAN, OR/ATAU, NOT/BUKAN atau -kata, kurung, &quot;frasa&quot;. Nama topic tag ikut dicocokkan." />
             <TextField label="Kata yang dihindari" value={f.excludeWords} onChange={set('excludeWords')} placeholder="giveaway, judi" help="Dipisah koma" />

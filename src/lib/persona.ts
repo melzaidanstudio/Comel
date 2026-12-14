@@ -1,6 +1,6 @@
 import { eq } from 'drizzle-orm';
 import { db } from './db';
-import { personas } from './db/schema';
+import { personas, triggers } from './db/schema';
 
 const DEFAULT_SOUL = `# Soul
 
@@ -39,6 +39,8 @@ export async function writePersona(data: { soul?: string; memory?: string }, acc
   const next = { soul: data.soul ?? current.soul, memory: data.memory ?? current.memory };
   await db.insert(personas).values({ scope: scopeOf(accountId), ...next, updatedAt: new Date() })
     .onConflictDoUpdate({ target: personas.scope, set: { ...next, updatedAt: new Date() } });
+  // persona menentukan kata Jelajah otomatis → susun ulang pada putaran berikutnya
+  await db.update(triggers).set({ autoQueriesAt: null }).where(accountId ? eq(triggers.accountId, accountId) : undefined);
 }
 
 /** Persona efektif: override per akun (kalau diisi) atau global. */

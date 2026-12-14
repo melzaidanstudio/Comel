@@ -103,3 +103,13 @@ test('rekomendasi: kata utama berupa operator tetap aman', async () => {
   assert.equal(isEarlyTrigger({ name: 'Komentator awal Bogor' }), true);
   assert.equal(isEarlyTrigger({ name: 'kuliner bogor viral' }), false);
 });
+
+test('jelajah otomatis: kata pencarian dari jawaban AI dirapikan', async () => {
+  const { parseExploreQueries, pickForRun } = await import('../src/lib/explore');
+  const raw = '<think>pikir dulu</think>Berikut kata pencarian:\n1. Kuliner Bogor\n- #JajananBogor\n• "tips jualan online"\n4) kuliner bogor\nini adalah kalimat yang terlalu panjang untuk dicari\nab';
+  assert.deepEqual(parseExploreQueries(raw), ['kuliner bogor', 'jajananbogor', 'tips jualan online']);
+  assert.deepEqual(parseExploreQueries('kopi, seblak, umkm'), ['kopi', 'seblak', 'umkm']);
+  const picked = pickForRun(['a1', 'b2', 'c3', 'd4', 'e5'], 3, () => 0.5);
+  assert.equal(picked.length, 3);
+  assert.equal(new Set(picked).size, 3);
+});
