@@ -23,7 +23,7 @@ export const POST = route(async (req, ctx: { params: Promise<{ commentId: string
     await log('info', `inbox:${a.name}`, `Balasan manual ke @${base.targetUser}: ${v.text}`);
     return { ok: true, commentId: r.commentId };
   } catch (e) {
-    const uncertain = e instanceof ReplizError && e.status === 0;
+    const uncertain = e instanceof ReplizError && e.status === 0 && !e.notSent;
     await recordAction({ ...base, status: uncertain ? 'uncertain' : 'failed', error: (e as Error).message });
     throw e;
   }

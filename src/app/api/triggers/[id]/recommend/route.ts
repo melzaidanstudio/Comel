@@ -54,6 +54,7 @@ export const POST = route(async (req, ctx: Ctx) => {
           ...(earlyNew as ReturnType<typeof earlyRules>),
           accountId: t.accountId, enabled: t.enabled, providerId: t.providerId, instruction: t.instruction,
           activeHours: t.activeHours, excludeWords: t.excludeWords, excludeUsers: t.excludeUsers, includeReplies: false,
+          languages: t.languages,
           nextRunAt: null,
         }).returning({ id: triggers.id, name: triggers.name });
         created = n.id;

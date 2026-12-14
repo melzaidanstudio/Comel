@@ -9,11 +9,17 @@ import crypto from 'node:crypto';
 import { inArray } from 'drizzle-orm';
 import { db } from './db';
 import { settings } from './db/schema';
+import { log } from './logger';
 import { decrypt, encrypt } from './secrets';
 import type { Post } from './types';
 
 const API_BASE = (process.env.REPLIZ_API_BASE || 'https://api.repliz.com').replace(/\/+$/, '');
+/** Batas waktu satu percobaan. */
 const TIMEOUT_MS = 30_000;
+/** Pencarian Research dikerjakan Repliz langsung ke Threads, kadang jauh lebih lama dari panggilan lain. */
+const SEARCH_TIMEOUT_MS = 60_000;
+/** Jeda sebelum percobaan ulang ke-2 dan ke-3 (ditambah acak hingga 30%). */
+const RETRY_DELAYS_MS = [1_500, 5_000];
 
 // ---------- konfigurasi koneksi ----------
 const KEY = { access: 'replizAccessKey', secret: 'replizSecretKeyEnc', webhook: 'replizWebhookToken' } as const;
@@ -99,8 +105,96 @@ export async function ensureWebhookToken(regenerate = false): Promise<string> {
 }
 
 // ---------- HTTP ----------
+/**
+ * `status` 0 = tidak ada jawaban HTTP (timeout/jaringan). `notSent` = gagal sebelum permintaan
+ * sampai ke Repliz (DNS, koneksi ditolak), jadi kiriman POST pasti belum terjadi.
+ */
 export class ReplizError extends Error {
-  constructor(public status: number, message: string, public retryAt?: string) { super(message); }
+  constructor(public status: number, message: string, public retryAt?: string, public notSent = false) { super(message); }
+}
+
+const IDEMPOTENT = new Set(['GET', 'HEAD', 'PUT', 'DELETE']);
+/** Error jaringan yang terjadi sebelum permintaan terkirim → aman diulang, termasuk untuk POST. */
+const PRE_SEND_CODES = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'ENETUNREACH', 'EHOSTUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+/** Gangguan sesaat di sisi gateway Repliz. */
+const RETRY_STATUS = new Set([502, 503, 504]);
+
+/** Kode error jaringan dari rantai `cause` fetch/undici, mis. ECONNRESET, UND_ERR_SOCKET, ENOTFOUND. */
+export function networkErrorCode(e: unknown): string {
+  const seen = new Set<unknown>();
+  const queue: unknown[] = [e];
+  while (queue.length) {
+    const cur = queue.shift();
+    if (!cur || typeof cur !== 'object' || seen.has(cur)) continue;
+    seen.add(cur);
+    const c = cur as { code?: unknown; cause?: unknown; errors?: unknown };
+    if (typeof c.code === 'string' && c.code) return c.code;
+    if (c.cause) queue.push(c.cause);
+    if (Array.isArray(c.errors)) queue.push(...c.errors); // AggregateError (IPv4/IPv6 sekaligus)
+  }
+  return '';
+}
+
+export type HttpRequest = {
+  method: string; url: string; headers: Record<string, string>; body?: string; timeoutMs: number;
+  /** Ulangi sekali bila timeout (default ya, untuk GET/PUT/DELETE). Pencarian yang sudah diberi waktu panjang tidak diulang. */
+  retryOnTimeout?: boolean;
+};
+export type HttpResult = {
+  status: number; ok: boolean; statusText: string; text: string;
+  attempts: number;
+  /** Alasan percobaan sebelumnya gagal, bila berhasil setelah diulang. */
+  recovered?: string;
+};
+type HttpDeps = { fetch: typeof fetch; sleep: (ms: number) => Promise<void>; delays: number[] };
+const defaultDeps: HttpDeps = { fetch: (...a) => fetch(...a), sleep: (ms) => new Promise((r) => setTimeout(r, ms)), delays: RETRY_DELAYS_MS };
+
+/**
+ * Kirim permintaan dengan percobaan ulang untuk gangguan sesaat:
+ * - GET/PUT/DELETE: diulang saat koneksi putus, gateway 502/503/504 (maks 3×), atau timeout (maks 2×,
+ *   kecuali `retryOnTimeout: false`).
+ * - POST (kirim komentar/balasan): hanya diulang bila gagal sebelum permintaan terkirim,
+ *   supaya tidak ada komentar dobel. Selain itu dilaporkan sebagai "tidak pasti" ke pemanggil.
+ */
+export async function sendWithRetry(req: HttpRequest, deps: HttpDeps = defaultDeps): Promise<HttpResult> {
+  const idempotent = IDEMPOTENT.has(req.method.toUpperCase());
+  const maxAttempts = deps.delays.length + 1;
+  let lastReason = '';
+  for (let attempt = 1; ; attempt++) {
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), req.timeoutMs);
+    let result: HttpResult | null = null;
+    let failure: { timedOut: boolean; code: string; message: string } | null = null;
+    try {
+      const res = await deps.fetch(req.url, { method: req.method, headers: req.headers, body: req.body, signal: ctrl.signal });
+      const text = await res.text(); // masih di bawah timeout: body yang macet tidak menggantung selamanya
+      result = { status: res.status, ok: res.ok, statusText: res.statusText, text, attempts: attempt };
+    } catch (e) {
+      const timedOut = ctrl.signal.aborted;
+      failure = { timedOut, code: timedOut ? 'timeout' : networkErrorCode(e) || 'jaringan', message: (e as Error).message };
+    } finally {
+      clearTimeout(timer);
+    }
+
+    let retry = false;
+    if (result) {
+      retry = idempotent && RETRY_STATUS.has(result.status);
+      if (!retry || attempt >= maxAttempts) return lastReason ? { ...result, recovered: lastReason } : result;
+      lastReason = `HTTP ${result.status}`;
+    } else if (failure) {
+      const preSend = PRE_SEND_CODES.has(failure.code);
+      retry = failure.timedOut ? idempotent && req.retryOnTimeout !== false && attempt < 2 : idempotent || preSend;
+      if (!retry || attempt >= maxAttempts) {
+        const tries = attempt > 1 ? `, ${attempt}× percobaan` : '';
+        throw new ReplizError(0, failure.timedOut
+          ? `Repliz tidak menjawab (timeout ${Math.round(req.timeoutMs / 1000)} dtk${tries})`
+          : `Gagal menghubungi Repliz (${failure.code}${tries}): ${failure.message}`, undefined, preSend);
+      }
+      lastReason = failure.code;
+    }
+    const base = deps.delays[attempt - 1] ?? 0;
+    await deps.sleep(base + Math.round(Math.random() * base * 0.3));
+  }
 }
 
 type Query = Record<string, string | number | boolean | undefined | null | string[]>;
@@ -126,32 +220,29 @@ function friendly(status: number, message: string) {
   }
 }
 
-async function call<T>(method: string, path: string, opts: { query?: Query; body?: unknown } = {}): Promise<T> {
+async function call<T>(
+  method: string, path: string, opts: { query?: Query; body?: unknown; timeoutMs?: number; retryOnTimeout?: boolean } = {},
+): Promise<T> {
   const conn = await getReplizConnection();
   if (conn.source === 'none') {
     throw new ReplizError(401, missingKeysMessage(conn)); // 401: tidak ada kredensial (bukan kiriman yang tidak pasti)
   }
-  const ctrl = new AbortController();
-  const timer = setTimeout(() => ctrl.abort(), TIMEOUT_MS);
-  let res: Response;
-  let text = '';
-  try {
-    res = await fetch(buildUrl(path, opts.query), {
-      method,
-      headers: {
-        authorization: `Basic ${Buffer.from(`${conn.accessKey}:${conn.secretKey}`).toString('base64')}`,
-        accept: 'application/json',
-        ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
-      },
-      body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-      signal: ctrl.signal,
-    });
-    text = await res.text(); // masih di bawah timeout: body yang macet tidak menggantung selamanya
-  } catch (e) {
-    throw new ReplizError(0, (e as Error).name === 'AbortError' ? 'Repliz tidak menjawab (timeout)' : `Gagal menghubungi Repliz: ${(e as Error).message}`);
-  } finally {
-    clearTimeout(timer);
+  const res = await sendWithRetry({
+    method,
+    url: buildUrl(path, opts.query).toString(),
+    headers: {
+      authorization: `Basic ${Buffer.from(`${conn.accessKey}:${conn.secretKey}`).toString('base64')}`,
+      accept: 'application/json',
+      ...(opts.body !== undefined ? { 'content-type': 'application/json' } : {}),
+    },
+    body: opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    timeoutMs: opts.timeoutMs ?? TIMEOUT_MS,
+    retryOnTimeout: opts.retryOnTimeout,
+  });
+  if (res.recovered) {
+    void log('info', 'repliz', `Koneksi sempat terganggu (${res.recovered}), berhasil di percobaan ke-${res.attempts}: ${method} ${path}`);
   }
+  const text = res.text;
   let json: unknown = undefined;
   if (text) { try { json = JSON.parse(text); } catch { json = undefined; } }
   if (!res.ok) {
@@ -224,7 +315,9 @@ type SearchParams = {
 export function searchThreads(p: SearchParams) {
   const { since, until, ...rest } = p;
   const range = since && until ? { since, until } : {};
-  return call<{ docs: ReplizContent[]; nextToken?: string }>('GET', '/public/research/threads/content/search', { query: { ...rest, ...range } });
+  return call<{ docs: ReplizContent[]; nextToken?: string }>('GET', '/public/research/threads/content/search', {
+    query: { ...rest, ...range }, timeoutMs: SEARCH_TIMEOUT_MS, retryOnTimeout: false,
+  });
 }
 
 /** Komentar ke postingan mana pun (contentId = id dari Research). */

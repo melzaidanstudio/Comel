@@ -3,7 +3,7 @@
 Aplikasi pribadi untuk:
 
 1. Terhubung ke Threads lewat **[Repliz](https://repliz.com)** sebagai jembatan koneksi (login resmi Threads, tanpa password/cookie)
-2. Mengatur **trigger kata kunci** atau **topic tag**, dengan **filter viralitas** (suka, balasan, repost, share, quote), **filter tag**, dan **filter waktu**
+2. Mengatur **trigger kata kunci** atau **topic tag**, dengan **filter viralitas** (suka, balasan, repost, share, quote), **filter tag**, **filter waktu**, dan **filter bahasa** (mis. hanya bahasa Indonesia)
 3. **Mencari** postingan Threads lewat Repliz (Terbaru/Teratas, rentang tanggal); angka viral diambil **[Lightpanda](https://github.com/lightpanda-io/browser)**
 4. Membuat **komentar** otomatis dengan AI di utas yang lolos filter, dikirim lewat Repliz
 5. **Membalas komentar** orang di postingan kamu (antrean komentar Repliz + webhook real-time)
@@ -79,7 +79,26 @@ Lalu buka `https://comel.<ip-dengan-minus>.sslip.io` di browser HP → **buat ak
 | `worker` | Penjadwal trigger & balas komentar |
 | `caddy` | HTTPS otomatis (profil `https`) |
 
-Update: `cd /opt/comel && git pull && bash deploy/install-vps.sh`
+Update manual: `cd /opt/comel && git pull && bash deploy/install-vps.sh`
+
+### Auto-deploy (tanpa membuka VPS lagi)
+
+Jalankan **sekali** di VPS:
+
+```bash
+cd /opt/comel && git pull && bash deploy/enable-auto-update.sh
+```
+
+Setelah itu VPS mengecek GitHub tiap 5 menit (systemd timer `comel-auto-update`). Bila ada commit baru di branch `main`,
+VPS menariknya dan menjalankan `deploy/install-vps.sh` sendiri. Jadi cukup merge PR, dan ±5–15 menit kemudian Comel sudah ter-update.
+
+- Repo private: skrip meminta **token GitHub** sekali (Fine-grained token, akses *Contents: Read-only* ke repo ini).
+  Token disimpan di `/root/.git-credentials-comel` (izin 600) dan hanya dipakai repo ini.
+- Commit yang gagal dipasang tidak dicoba terus-menerus; dicoba lagi saat ada commit baru.
+- Perubahan lokal di `/opt/comel` yang bentrok dengan commit baru membuat update dilewati (lihat log).
+- Log: `tail -n 50 /var/log/comel-auto-update.log` · status: `systemctl list-timers comel-auto-update.timer`
+- Pasang ulang commit yang sama: `rm /var/lib/comel-auto-update/last && systemctl start comel-auto-update`
+- Matikan: `bash /opt/comel/deploy/enable-auto-update.sh --off`
 
 Pindah ke domain/subdomain sendiri: buat **A record** (mis. `comel` → IP VPS) di DNS domain Anda, lalu
 `cd /opt/comel && git pull && COMEL_DOMAIN=comel.domainanda.com bash deploy/install-vps.sh`.
@@ -150,9 +169,18 @@ npm run worker     # penjadwal (terminal lain)
 
 Tidak peka huruf besar/kecil; nama topic tag ikut dicocokkan.
 
+### Bahasa postingan
+
+- **Semua bahasa** (default), **Bahasa Indonesia**, **Bahasa Inggris**, atau **Indonesia & Inggris**.
+- Threads dan Repliz tidak memberi data bahasa atau negara postingan, jadi Comel menebak bahasa dari teksnya
+  (kata khas Indonesia seperti *yang, banget, dong, gimana, wkwk* + detektor [`tinyld`](https://github.com/komodojp/tinyld)).
+- Penyaringannya longgar: postingan hanya dilewati bila bahasanya jelas lain. Teks yang terlalu pendek (mis. "mantap 🔥"),
+  hanya berisi link, atau meragukan tetap lolos. Bahasa Melayu ikut lolos karena hampir sama dengan bahasa Indonesia.
+- Filter **negara** tidak tersedia karena datanya tidak ada.
+
 ### Topic tag
 
-- **Topic tag (wajib salah satu)** — mis. `Kuliner Bogor, Food Threads`.
+- **Topic tag (opsional)** — mis. `Kuliner Bogor, Food Threads`. Bila diisi, postingan wajib punya salah satu tag ini; kosong = tanpa filter tag.
 - **Cara mencocokkan** — *Sama persis* (`Kuliner Bogor` = `kulinerbogor`) atau *Mengandung kata* (`bogor` cocok dengan *Kuliner Bogor*, *Loker Bogor*).
 - **Tag yang dihindari** — mis. `Loker Bogor, Politik`.
 - **Cari berdasarkan topic tag** (*trigger by tag*, Repliz `mode=TAG`) — kata pencarian boleh kosong.
@@ -248,6 +276,7 @@ docs/repliz.md        # referensi Repliz API
 | `Kunci Repliz ditolak (401)` | Kunci salah atau Secret Key di-refresh di Repliz; isi ulang |
 | `Paket Repliz … (402)` | API itu butuh paket Gold |
 | `Batas Repliz tercapai (429)` | Tunggu; kurangi jumlah per jam |
+| `Repliz tidak menjawab (timeout …)` / `Gagal menghubungi Repliz (KODE …)` | Gangguan sesaat. Comel mengulang otomatis: baca data hingga 3× (pencarian diberi waktu 60 dtk), sumber lain tetap dicari, dan setelah 2 sumber beruntun gagal sisanya dilewati. Kirim komentar tidak diulang kecuali gagal sebelum terkirim, supaya tidak dobel. Pemulihan tercatat di Log (`repliz`). Kalau terus muncul, cek status Repliz atau jaringan server |
 | Akun "terputus di Repliz" | Dashboard Repliz → Account Integration → Reconnect, lalu *Sinkron dari Repliz* |
 | Preview 0 postingan | Coba kata/tag lain atau longgarkan filter; lihat Log di Dasbor |
 | "metrik belum dicek" | Naikkan *Maks postingan dicek metrik viral* di Pengaturan |
