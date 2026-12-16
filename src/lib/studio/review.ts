@@ -10,10 +10,11 @@ import { resolveProvider } from '../llm';
 import { log } from '../logger';
 import { effectivePersona } from '../persona';
 import { createSchedule, deleteSchedule, getSchedule, ReplizError, scheduleIdOf } from '../repliz';
-import { bersihkan, tandaiStruktur } from '../threads-skill/humanize';
+import { tandaiStruktur } from '../threads-skill/humanize';
 import { askJson } from './ai';
 import { RUMUS_TEXT } from './hooks';
 import { lintPost } from './lint';
+import { fullText, lintUtas, rapikanUtas, STORY_RULES, writeStory } from './story';
 import { latestInsight, runAudit, runPlan, runViral } from './reports';
 
 export const PASS_MIN = 60; // tiap pemeriksaan
@@ -22,68 +23,103 @@ export const RECHECK_HOURS = 6;
 
 type Score = { skor: number; catatan: string };
 export type Review = {
-  lolos: boolean; plan: Score; viral: Score; audit: Score; rata: number;
+  lolos: boolean; plan: Score; viral: Score; audit: Score; cerita: Score; rata: number;
   lint: ReturnType<typeof lintPost>; pola: string[]; rumus?: string; checkedAt: string;
 };
+export type Scores = { plan: number; viral: number; audit: number; cerita: number };
 
 const clampScore = (v: unknown) => Math.max(0, Math.min(100, Math.round(Number(v) || 0)));
 
 /** Putusan dari skor + lint (murni, bisa dites). */
-export function verdict(s: { plan: number; viral: number; audit: number }, lintGagal: number) {
-  const rata = Math.round((s.plan + s.viral + s.audit) / 3);
-  return { rata, lolos: !lintGagal && rata >= PASS_AVG && Math.min(s.plan, s.viral, s.audit) >= PASS_MIN };
+export function verdict(s: Scores, lintGagal: number) {
+  const xs = [s.plan, s.viral, s.audit, s.cerita];
+  const rata = Math.round(xs.reduce((x, y) => x + y, 0) / xs.length);
+  return { rata, lolos: !lintGagal && rata >= PASS_AVG && Math.min(...xs) >= PASS_MIN };
 }
 
 async function update(id: number, patch: Partial<typeof posts.$inferInsert>) {
   await db.update(posts).set({ ...patch, updatedAt: new Date() }).where(eq(posts.id, id));
 }
 
-/** Periksa satu draf. Return status baru. */
-export async function reviewPost(p: PostRow, a: ThreadsAccount): Promise<string> {
-  const lint = lintPost(p.text, p.topic);
-  const pola = tandaiStruktur(p.text).map((x) => x.nama);
-  const [plan, viral, audit] = await Promise.all([latestInsight(a.id, 'plan'), latestInsight(a.id, 'viral'), latestInsight(a.id, 'audit')]);
-  const persona = await effectivePersona(a.id);
-  const provider = await resolveProvider(a.providerId);
-  const ai = await askJson<{ plan?: Score; viral?: Score & { rumus?: string }; audit?: Score; perbaikan?: string; topik?: string }>(provider,
-    `Kamu pemeriksa postingan Threads sebelum dijadwalkan, memakai tiga skill threads-skill:
-- threads-plan: apakah cocok dengan rencana minggu ini (tipe, sudut spesifik bukan topik umum, tidak mengulang tema dua minggu terakhir, campuran tipe).
-- threads-viral: apakah baris pertama memakai rumus hook yang sedang jalan di niche dan cukup kuat dibaca sekali lirik.
-- threads-audit: apakah sejalan dengan yang terbukti jalan di akun ini (PERBANYAK) dan menghindari yang harus dihentikan (STOP).
-Beri skor 0-100 per skill dan catatan singkat yang bisa ditindaklanjuti. Kalau datanya belum ada, nilai dengan prinsip skill itu dan katakan datanya belum ada.
-Kalau ada skor di bawah ${PASS_MIN} atau rata-rata di bawah ${PASS_AVG}, tulis "perbaikan": versi baru maksimal 500 karakter yang memperbaiki catatan itu, tetap dalam suara akun, tanpa em dash, tanpa kata klise AI, tanpa mengarang angka. Kalau sudah bagus, "perbaikan" kosong.`,
-    `Persona akun:\n${persona.soul.slice(0, 1500)}\n${persona.memory.slice(0, 800)}\n\nRencana minggu ini: ${plan ? JSON.stringify(plan.data.slot) : '(belum ada)'}\nSlot draf ini: ${p.slot ? JSON.stringify(p.slot) : '(ditulis manual)'}\nRiset viral: ${viral ? JSON.stringify({ rumus: viral.data.rumus, pola: viral.data.pola, hookUntukmu: viral.data.hookUntukmu }) : '(belum ada)'}\nAudit akun: ${audit ? JSON.stringify({ stop: audit.data.stop, perbanyak: audit.data.perbanyak, temuan: audit.data.temuan }) : '(belum ada)'}\n\nRumus hook:\n${RUMUS_TEXT}\n\nHasil lint: GAGAL ${JSON.stringify(lint.gagal)} · AWAS ${JSON.stringify(lint.awas)} · pola AI ${JSON.stringify(pola)}\n\nDraf (topic tag: ${p.topic || '-'}):\n"""${p.text}"""\n\nJSON: {"plan":{"skor":0,"catatan":""},"viral":{"skor":0,"catatan":"","rumus":"#n Nama"},"audit":{"skor":0,"catatan":""},"perbaikan":"","topik":""}`, 1600);
+const numbered = (parts: string[]) => parts.map((t, i) => `[Bagian ${i + 1}/${parts.length}]\n${t}`).join('\n\n');
 
-  const scores = { plan: clampScore(ai.plan?.skor), viral: clampScore(ai.viral?.skor), audit: clampScore(ai.audit?.skor) };
+async function personaFor(a: ThreadsAccount) {
+  const p = await effectivePersona(a.id);
+  return [p.soul.trim().slice(0, 2000), p.memory.trim().slice(0, 1000)].filter(Boolean).join('\n\n') || '(persona kosong)';
+}
+
+/** Periksa satu draf (utas). Return status baru. */
+export async function reviewPost(p: PostRow, a: ThreadsAccount): Promise<string> {
+  const parts = fullText(p);
+  const lint = lintUtas(parts, p.topic);
+  const pola = [...new Set(parts.flatMap((t) => tandaiStruktur(t).map((x) => x.nama)))];
+  const [plan, viral, audit] = await Promise.all([latestInsight(a.id, 'plan'), latestInsight(a.id, 'viral'), latestInsight(a.id, 'audit')]);
+  const persona = await personaFor(a);
+  const provider = await resolveProvider(a.providerId);
+  const ai = await askJson<{ plan?: Score; viral?: Score & { rumus?: string }; audit?: Score; cerita?: Score; perbaikan?: unknown; topik?: string }>(provider,
+    `Kamu editor utas Threads yang memeriksa draf sebelum dijadwalkan. Nilai 0-100 dengan jujur dan pelit (70 = layak terbit, 85+ = jarang):
+- plan (threads-plan): cocok dengan slot dan rencana minggu ini, sudut spesifik (bukan topik umum), tidak mengulang tema.
+- viral (threads-viral + threads-hook): kalimat pertama memakai rumus hook yang jelas, membuka loop, kuat dibaca sekali lirik.
+- audit (threads-audit): sejalan dengan PERBANYAK, menghindari STOP, dan JUJUR: angka, hasil, testimoni, atau pengalaman pribadi yang tidak ada di persona/memori/data audit dianggap karangan, skor audit maksimal 40.
+- cerita (kerangka HEIA + storytelling): bagian 1 hook + empati, ada isi yang mengedukasi dengan tokoh/konflik dan detail spesifik (show don't tell), ada aksi praktis, ditutup CTA komentar call to value (GAIN/PAIN). Draf satu postingan pendek tanpa alur, ajakan ke bio di tengah cerita, atau CTA pasif: skor cerita maksimal 50.
+Beri catatan singkat yang bisa ditindaklanjuti per skor.
+Kalau ada skor di bawah ${PASS_MIN} atau rata-rata di bawah ${PASS_AVG}, isi "perbaikan" dengan utas baru (array 3-5 bagian) yang memperbaiki semua catatan, tetap dalam suara akun, mempertahankan gagasan dan fakta asli draf. Kalau sudah bagus, "perbaikan" array kosong.
+
+Aturan utas untuk perbaikan:
+${STORY_RULES}`,
+    `Persona & memori akun:\n${persona}\n\nRencana minggu ini: ${plan ? JSON.stringify(plan.data.slot) : '(belum ada)'}\nSlot draf ini: ${p.slot ? JSON.stringify(p.slot) : '(ditulis manual)'}\nRiset viral: ${viral ? JSON.stringify({ rumus: viral.data.rumus, pola: viral.data.pola, hookUntukmu: viral.data.hookUntukmu }) : '(belum ada)'}\nAudit akun: ${audit ? JSON.stringify({ stop: audit.data.stop, perbanyak: audit.data.perbanyak, temuan: audit.data.temuan }) : '(belum ada)'}\n\nRumus hook:\n${RUMUS_TEXT}\n\nHasil lint: GAGAL ${JSON.stringify(lint.gagal)} · AWAS ${JSON.stringify(lint.awas)} · pola AI ${JSON.stringify(pola)}\n\nDraf (topic tag: ${p.topic || '-'}), ${parts.length} bagian:\n"""\n${numbered(parts)}\n"""\n\nJSON: {"plan":{"skor":0,"catatan":""},"viral":{"skor":0,"catatan":"","rumus":"#n Nama"},"audit":{"skor":0,"catatan":""},"cerita":{"skor":0,"catatan":""},"perbaikan":["bagian 1","bagian 2","..."],"topik":""}`, 3200);
+
+  const scores = { plan: clampScore(ai.plan?.skor), viral: clampScore(ai.viral?.skor), audit: clampScore(ai.audit?.skor), cerita: clampScore(ai.cerita?.skor) };
   const v = verdict(scores, lint.gagal.length);
   const review: Review = {
     lolos: v.lolos, rata: v.rata, lint, pola, rumus: ai.viral?.rumus, checkedAt: new Date().toISOString(),
     plan: { skor: scores.plan, catatan: String(ai.plan?.catatan || '') },
     viral: { skor: scores.viral, catatan: String(ai.viral?.catatan || '') },
     audit: { skor: scores.audit, catatan: String(ai.audit?.catatan || '') },
+    cerita: { skor: scores.cerita, catatan: String(ai.cerita?.catatan || '') },
   };
 
   if (v.lolos) {
-    await update(p.id, { review, checkedAt: new Date(), status: 'ready', revision: '', error: '' });
+    await update(p.id, { review, checkedAt: new Date(), status: 'ready', revision: '', revisionReplies: [], error: '' });
     if (!a.postDryRun) return publishPost({ ...p, status: 'ready' }, a);
     return 'ready';
   }
-  const revision = bersihkan(String(ai.perbaikan || '')).text.slice(0, 500);
-  const status = revision && revision !== p.text ? 'revision' : 'needs_edit';
-  await update(p.id, { review, checkedAt: new Date(), status, revision: status === 'revision' ? revision : '' });
-  return status;
+  const fix = rapikanUtas(Array.isArray(ai.perbaikan) ? ai.perbaikan : ai.perbaikan ? [ai.perbaikan] : []);
+  const changed = fix.length > 0 && fix.join('\n') !== parts.join('\n');
+  await update(p.id, {
+    review, checkedAt: new Date(), status: changed ? 'revision' : 'needs_edit',
+    revision: changed ? fix[0] : '', revisionReplies: changed ? fix.slice(1) : [],
+  });
+  return changed ? 'revision' : 'needs_edit';
+}
+
+/** Tulis ulang draf dengan kerangka HEIA → menjadi revisi yang menunggu persetujuan. */
+export async function rewritePost(p: PostRow, a: ThreadsAccount): Promise<string> {
+  const [viral, audit] = await Promise.all([latestInsight(a.id, 'viral'), latestInsight(a.id, 'audit')]);
+  const provider = await resolveProvider(a.providerId);
+  const brief = [
+    p.slot ? `Slot rencana: ${p.slot.hari || ''} ${p.slot.tanggal || ''} ${p.slot.jam || ''} · tipe ${p.slot.tipe || '-'} · rumus hook ${p.slot.rumus || '-'} · sudut: ${p.slot.sudut || '-'}` : '',
+    `Draf lama (pertahankan gagasan dan fakta aslinya, buang angka/pengalaman yang tidak ada di persona, tulis ulang jadi utas HEIA yang bercerita dan mengedukasi):\n"""\n${numbered(fullText(p))}\n"""`,
+  ].filter(Boolean).join('\n\n');
+  const d = await writeStory(provider, {
+    persona: await personaFor(a), brief, hooks: viral?.data.hookUntukmu,
+    audit: audit ? { stop: audit.data.stop, perbanyak: audit.data.perbanyak } : undefined,
+  });
+  if (!d.utas.length) throw new Error('AI tidak menghasilkan utas');
+  await update(p.id, { status: 'revision', revision: d.utas[0], revisionReplies: d.utas.slice(1), ...(d.topik && !p.topic ? { topic: d.topik } : {}) });
+  return 'revision';
 }
 
 /** Kirim draf yang lolos ke jadwal Repliz. */
 export async function publishPost(p: PostRow, a: ThreadsAccount): Promise<string> {
   if (!a.replizAccountId) throw new Error('Akun belum terhubung ke Repliz');
   if (p.replizScheduleId) return p.status;
-  const lint = lintPost(p.text, p.topic);
+  const lint = lintUtas(fullText(p), p.topic);
   if (lint.gagal.length) { await update(p.id, { status: 'needs_edit', error: `Lint gagal: ${lint.gagal.join('; ')}` }); return 'needs_edit'; }
   const minAt = Date.now() + 3 * 60_000;
   const at = new Date(Math.max(p.scheduleAt ? new Date(p.scheduleAt).getTime() : 0, minAt));
   try {
-    const s = await createSchedule({ accountId: a.replizAccountId, description: p.text, scheduleAt: at.toISOString(), topic: p.topic || undefined });
+    const s = await createSchedule({ accountId: a.replizAccountId, description: p.text, replies: (p.replies || []).filter(Boolean), scheduleAt: at.toISOString(), topic: p.topic || undefined });
     const id = scheduleIdOf(s);
     await update(p.id, { status: 'scheduled', replizScheduleId: id, scheduleAt: at, error: id ? '' : 'Repliz tidak mengembalikan ID jadwal' });
     await log('info', `studio:${a.name}`, `Postingan #${p.id} dijadwalkan di Repliz untuk ${at.toISOString()}`);

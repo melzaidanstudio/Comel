@@ -380,10 +380,17 @@ export type ReplizSchedule = {
 
 export const scheduleIdOf = (s: ReplizSchedule | null | undefined) => String(s?._id || s?.id || '');
 
-/** Jadwalkan postingan teks Threads (Premium+). Tidak diulang otomatis setelah terkirim (lihat sendWithRetry). */
-export function createSchedule(body: { accountId: string; description: string; scheduleAt: string; topic?: string }) {
+/**
+ * Jadwalkan postingan teks Threads (Premium+); `replies` = bagian lanjutan utas, dikirim berurutan sebagai rantai balasan.
+ * Tidak diulang otomatis setelah terkirim (lihat sendWithRetry).
+ */
+export function createSchedule(body: { accountId: string; description: string; scheduleAt: string; topic?: string; replies?: string[] }) {
+  const replies = (body.replies || []).filter(Boolean).map((description) => ({ type: 'text', description, delay: 0 }));
   return call<ReplizSchedule>('POST', '/public/schedule', {
-    body: { accountId: body.accountId, type: 'text', description: body.description, scheduleAt: body.scheduleAt, ...(body.topic ? { topic: body.topic } : {}) },
+    body: {
+      accountId: body.accountId, type: 'text', description: body.description, scheduleAt: body.scheduleAt,
+      ...(body.topic ? { topic: body.topic } : {}), ...(replies.length ? { replies } : {}),
+    },
   });
 }
 

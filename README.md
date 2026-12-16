@@ -233,7 +233,14 @@ karakter tak terlihat, kata klise AI; pola kalimat khas AI ditulis ulang sekali 
 
 ## Postingan terjadwal (studio)
 
-Menu **Postingan** mengelola postingan akun sendiri. Isinya bisa ditulis sendiri ("Draf baru") atau ditulis AI dari rencana mingguan.
+Menu **Postingan** mengelola postingan akun sendiri dalam bentuk **utas** (postingan utama + rantai balasan yang dikirim
+Repliz sekaligus). Draf AI memakai kerangka **HEIA** dari skill `ogut` (prinsip The Art of Story Telling):
+Hook + Empati → Isi (cerita bertokoh dan berkonflik yang mengedukasi, detail spesifik, show don't tell) → Aksi
+(langkah praktis) → CTA komentar *call to value*. Sebelum menulis, AI memetakan *Story Spine* 5 kalimat, yang bisa dilihat
+di kartu draf. AI tidak boleh mengarang angka atau pengalaman yang tidak ada di persona/memori. Ajakan ke bio/link selalu
+dipindah ke akhir bagian terakhir. Tombol **Tulis ulang (HEIA)** mengubah draf lama jadi utas; hasilnya revisi yang menunggu persetujuan.
+
+Isinya bisa ditulis sendiri ("Draf baru") atau ditulis AI dari rencana mingguan.
 Nyalakan **Studio aktif** per akun. Worker lalu menjalankan tiga skill threads-skill secara berkala:
 
 | Skill | Kapan | Isi |
@@ -244,7 +251,8 @@ Nyalakan **Studio aktif** per akun. Worker lalu menjalankan tiga skill threads-s
 
 **Pemeriksaan** berjalan tiap 5 menit untuk draf baru, dan tiap 6 jam untuk draf yang menunggu persetujuan:
 - lint `threads-post` (≤500 karakter, tanpa em/en dash atau karakter tak terlihat, satu tag topik);
-- skor AI 0–100 untuk plan, viral, dan audit. Draf lolos bila semua skor ≥60, rata-rata ≥70, dan lint bersih.
+- skor AI 0–100 untuk **cerita (HEIA)**, plan, viral, dan audit. Draf lolos bila semua skor ≥60, rata-rata ≥70, dan lint bersih.
+  Angka atau pengalaman karangan menurunkan skor audit; draf pendek tanpa alur menurunkan skor cerita.
 - Bila tidak lolos, AI menulis revisi yang sudah dibersihkan threads-human. Revisi tidak dipakai sebelum Anda menekan **Pakai revisi**.
 
 **Dry-run** menentukan apa yang terjadi pada draf yang lolos:
@@ -270,7 +278,7 @@ Jangan menempel token di chat.
 Endpoint yang berguna: `GET/PUT /api/triggers[/id]`, `POST /api/triggers/{id}/preview`, `POST /api/triggers/{id}/run`,
 `POST /api/triggers/{id}/recommend`, `GET /api/logs?limit=50`, `GET /api/actions`, `GET/PUT /api/settings`,
 `GET/PUT /api/accounts[/id]`, `GET /api/inbox`, `GET/POST /api/posts`, `PUT/DELETE /api/posts/{id}`,
-`POST /api/posts/{id}/check|approve|revision`, `GET /api/studio?accountId=`, `POST /api/studio/run`.
+`POST /api/posts/{id}/check|approve|revision|rewrite`, `GET /api/studio?accountId=`, `POST /api/studio/run`.
 
 ## Struktur proyek
 

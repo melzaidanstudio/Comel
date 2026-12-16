@@ -16,6 +16,7 @@ import { getSettings } from '../settings';
 import { bersihkan } from '../threads-skill/humanize';
 import { askJson } from './ai';
 import { RUMUS_TEXT } from './hooks';
+import { writeStory } from './story';
 import { zonedDate, zonedToUtc } from './time';
 
 export type InsightKind = 'audit' | 'viral' | 'plan';
@@ -148,12 +149,6 @@ export async function runViral(a: ThreadsAccount) {
 // ---------- threads-plan ----------
 export type PlanSlot = { tanggal: string; hari: string; jam: string; tipe: string; format: string; rumus: string; sudut: string };
 
-const POST_RULES = `Aturan postingan Threads (threads-post + threads-human):
-- Maksimal 500 karakter. Baris pertama memakai rumus hook yang diminta, di bawah 120 karakter, tanpa sapaan.
-- Satu gagasan, satu ajakan saja (boleh tanpa ajakan untuk opini).
-- Tanpa em dash atau en dash, tanpa kata klise AI, tanpa hashtag di teks (topic tag diisi terpisah).
-- Pakai cerita, angka, atau kejadian dari persona/memori; jangan mengarang angka yang tidak ada.`;
-
 export async function runPlan(a: ThreadsAccount, opts: { writeDrafts?: boolean } = {}) {
   const settings = await getSettings();
   const tz = settings.timezone || 'Asia/Jakarta';
@@ -166,8 +161,8 @@ export async function runPlan(a: ThreadsAccount, opts: { writeDrafts?: boolean }
   const n = Math.max(1, Math.min(7, a.postsPerWeek || 5));
 
   const ai = await askJson<{ ringkasan?: string; slot?: PlanSlot[] }>(provider,
-    `Kamu menjalankan skill threads-plan: susun minggu Threads. Campur tipe (Bukti, Ajar, Opini, Cerita, Tawaran, Percakapan), jangan dua tipe sama berturut-turut. Tiap slot: sudut spesifik, bukan topik umum. Jam untuk audiens Indonesia biasanya 19:00-21:00. Format HANYA "teks" (Comel baru bisa menjadwalkan teks). Kalau ada hasil audit, itu dasar paling kuat.`,
-    `Persona akun:\n${persona}\n\nAudit terakhir: ${audit ? JSON.stringify({ stop: audit.data.stop, perbanyak: audit.data.perbanyak, temuan: audit.data.temuan }) : '(belum ada)'}\nRiset viral terakhir: ${viral ? JSON.stringify({ rumus: viral.data.rumus, pola: viral.data.pola }) : '(belum ada)'}\nPostingan terakhir (jangan ulangi temanya):\n${recent.map((r) => `- ${r.text.slice(0, 100)}`).join('\n') || '(belum ada)'}\n\nRumus hook:\n${RUMUS_TEXT}\n\nSusun ${n} slot untuk tanggal-tanggal ini (pilih ${n}): ${days.join(', ')}.\nJSON: {"ringkasan":"1 kalimat alasan susunan minggu ini","slot":[{"tanggal":"YYYY-MM-DD","hari":"Senin","jam":"19:00","tipe":"Bukti","format":"teks","rumus":"#6 Bukti Angka","sudut":"sudut spesifik"}]}`, 2200);
+    `Kamu menjalankan skill threads-plan: susun minggu Threads. Campur tipe (Bukti, Ajar, Opini, Cerita, Tawaran, Percakapan), jangan dua tipe sama berturut-turut. Tiap slot: sudut spesifik, bukan topik umum. Jam untuk audiens Indonesia biasanya 19:00-21:00. Format HANYA "utas" (utas cerita HEIA 3-5 bagian: hook+empati, isi yang mengedukasi, aksi, CTA komentar). Tiap slot punya pelajaran yang jelas untuk pembaca. Kalau ada hasil audit, itu dasar paling kuat.`,
+    `Persona akun:\n${persona}\n\nAudit terakhir: ${audit ? JSON.stringify({ stop: audit.data.stop, perbanyak: audit.data.perbanyak, temuan: audit.data.temuan }) : '(belum ada)'}\nRiset viral terakhir: ${viral ? JSON.stringify({ rumus: viral.data.rumus, pola: viral.data.pola }) : '(belum ada)'}\nPostingan terakhir (jangan ulangi temanya):\n${recent.map((r) => `- ${r.text.slice(0, 100)}`).join('\n') || '(belum ada)'}\n\nRumus hook:\n${RUMUS_TEXT}\n\nSusun ${n} slot untuk tanggal-tanggal ini (pilih ${n}): ${days.join(', ')}.\nJSON: {"ringkasan":"1 kalimat alasan susunan minggu ini","slot":[{"tanggal":"YYYY-MM-DD","hari":"Senin","jam":"19:00","tipe":"Bukti","format":"utas","rumus":"#6 Bukti Angka","sudut":"sudut spesifik: kejadian/konflik + pelajaran yang diajarkan"}]}`, 2200);
   const slots = (ai.slot || []).filter((s) => days.includes(s.tanggal) && /^\d{1,2}:\d{2}$/.test(s.jam)).slice(0, n);
   const row = await saveInsight(a.id, 'plan', { ringkasan: ai.ringkasan || '', slot: slots, dibuat: new Date().toISOString() });
   await log('info', `studio:${a.name}`, `Rencana minggu ini: ${slots.length} slot.`);
@@ -176,14 +171,17 @@ export async function runPlan(a: ThreadsAccount, opts: { writeDrafts?: boolean }
   if (opts.writeDrafts ?? a.postAutoPlan) {
     for (const s of slots) {
       try {
-        const d = await askJson<{ teks?: string; topik?: string }>(provider,
-          `Kamu menulis satu postingan Threads untuk akun ini.\n${POST_RULES}`,
-          `Persona akun:\n${persona}\n\nSlot: ${s.hari} ${s.tanggal} ${s.jam} · tipe ${s.tipe} · rumus ${s.rumus} · sudut: ${s.sudut}\n${viral?.data.hookUntukmu ? `Contoh baris pertama yang jalan di niche: ${JSON.stringify(viral.data.hookUntukmu)}` : ''}\n\nJSON: {"teks":"isi postingan (maks 500 karakter)","topik":"satu topic tag tanpa #, boleh kosong"}`, 1200);
-        const text = bersihkan(String(d.teks || '')).text.slice(0, 500);
-        if (!text) continue;
+        const d = await writeStory(provider, {
+          persona,
+          brief: `Slot rencana: ${s.hari} ${s.tanggal} ${s.jam} · tipe ${s.tipe} · rumus hook ${s.rumus} · sudut: ${s.sudut}`,
+          hooks: viral?.data.hookUntukmu,
+          audit: audit ? { stop: audit.data.stop, perbanyak: audit.data.perbanyak } : undefined,
+        });
+        if (!d.utas.length) continue;
         await db.insert(posts).values({
-          accountId: a.id, text, topic: String(d.topik || '').replace(/^#/, '').trim().slice(0, 50),
-          scheduleAt: zonedToUtc(s.tanggal, s.jam, tz), status: 'draft', source: 'plan', slot: { ...s },
+          accountId: a.id, text: d.utas[0], replies: d.utas.slice(1), topic: d.topik,
+          scheduleAt: zonedToUtc(s.tanggal, s.jam, tz), status: 'draft', source: 'plan',
+          slot: { ...s, ...(d.spine.length ? { kerangka: d.spine.join(' / ') } : {}) },
         });
         drafts++;
       } catch (e) {

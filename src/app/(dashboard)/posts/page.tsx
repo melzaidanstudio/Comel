@@ -1,7 +1,7 @@
 'use client';
 
 import { useState } from 'react';
-import { BarChart3, Check, ExternalLink, Lightbulb, ListChecks, Pencil, Plus, RefreshCw, Send, Trash2, X } from 'lucide-react';
+import { BarChart3, Check, ExternalLink, Lightbulb, ListChecks, Pencil, Plus, RefreshCw, Send, Sparkles, Trash2, X } from 'lucide-react';
 import { toast } from 'sonner';
 import { PageHeader } from '@/components/app/app-shell';
 import { Empty, Pill } from '@/components/app/common';
@@ -19,7 +19,7 @@ import { ago, api, useAction, useApi } from '@/lib/client';
 
 type Studio = { audit: InsightJ | null; viral: InsightJ | null; plan: InsightJ | null };
 type Score = { skor: number; catatan: string };
-type Review = { lolos: boolean; rata: number; plan: Score; viral: Score; audit: Score; lint: { gagal: string[]; awas: string[] }; rumus?: string };
+type Review = { lolos: boolean; rata: number; plan: Score; viral: Score; audit: Score; cerita?: Score; lint: { gagal: string[]; awas: string[] }; rumus?: string };
 type Tab = 'action' | 'queue' | 'scheduled' | 'done';
 
 const STATUS: Record<string, { label: string; t: 'ok' | 'err' | 'warn' | 'info' | 'muted' }> = {
@@ -45,6 +45,46 @@ const toLocalInput = (s: string | null) => {
   return new Date(d.getTime() - d.getTimezoneOffset() * 60000).toISOString().slice(0, 16);
 };
 const fromLocalInput = (v: string) => (v ? new Date(v).toISOString() : null);
+const LABEL_BAGIAN = ['Hook + empati', 'Isi', 'Aksi', 'Aksi', 'Aksi', 'Aksi'];
+const labelBagian = (i: number, n: number) => (n === 1 ? 'Postingan' : i === n - 1 ? 'CTA komentar' : LABEL_BAGIAN[i] || 'Lanjutan');
+
+/** Tampilkan utas: bagian 1 + rantai balasan. */
+function UtasView({ parts, tone }: { parts: string[]; tone?: 'revision' }) {
+  return (
+    <ol className="flex flex-col gap-2">
+      {parts.map((t, i) => (
+        <li key={i} className={`border-l-2 pl-3 ${tone ? 'border-amber-500/60' : 'border-border'}`}>
+          {parts.length > 1 ? <span className="text-[11px] font-semibold uppercase tracking-wide text-muted-foreground">{i + 1}/{parts.length} · {labelBagian(i, parts.length)}</span> : null}
+          <p className="whitespace-pre-wrap text-sm">{t}</p>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+/** Editor utas: satu kotak per bagian, bisa tambah/hapus bagian. */
+function UtasEditor({ parts, onChange, placeholder }: { parts: string[]; onChange: (p: string[]) => void; placeholder?: string }) {
+  const set = (i: number, v: string) => onChange(parts.map((x, j) => (j === i ? v : x)));
+  return (
+    <div className="flex flex-col gap-2">
+      {parts.map((t, i) => (
+        <div key={i} className="flex flex-col gap-1">
+          <div className="flex items-center justify-between text-xs text-muted-foreground">
+            <span>{parts.length > 1 ? `Bagian ${i + 1} · ${labelBagian(i, parts.length)}` : 'Postingan'}</span>
+            <span className="flex items-center gap-2">
+              <span className={t.length > 500 ? 'text-destructive' : ''}>{t.length}/500</span>
+              {parts.length > 1 ? <button type="button" className="text-destructive" onClick={() => onChange(parts.filter((_, j) => j !== i))} aria-label={`Hapus bagian ${i + 1}`}><X className="size-3.5" /></button> : null}
+            </span>
+          </div>
+          <Textarea value={t} onChange={(e) => set(i, e.target.value)} rows={i === 0 ? 4 : 3} placeholder={i === 0 ? placeholder : 'Lanjutan utas…'} />
+        </div>
+      ))}
+      {parts.length < 10 ? <Button type="button" size="sm" variant="ghost" className="self-start" onClick={() => onChange([...parts, ''])}><Plus />Tambah bagian utas</Button> : null}
+    </div>
+  );
+}
+const utasValid = (parts: string[]) => !!parts[0]?.trim() && parts.every((t) => t.length <= 500);
+const splitUtas = (parts: string[]) => ({ text: parts[0], replies: parts.slice(1).map((t) => t.trim()).filter(Boolean) });
 
 export default function PostsPage() {
   const accs = useApi<AccountJ[]>('/accounts');
@@ -142,22 +182,21 @@ export default function PostsPage() {
 }
 
 function NewPost({ accountId, onSaved }: { accountId: number; onSaved: () => void }) {
-  const [text, setText] = useState('');
+  const [parts, setParts] = useState<string[]>(['']);
   const [topic, setTopic] = useState('');
   const [at, setAt] = useState('');
   const { busy, run } = useAction();
   return (
     <Card className="py-4">
-      <CardHeader className="px-4"><CardTitle className="text-base">Draf baru</CardTitle><CardDescription>Tulis sendiri; Comel memeriksanya otomatis dalam beberapa menit.</CardDescription></CardHeader>
+      <CardHeader className="px-4"><CardTitle className="text-base">Draf baru</CardTitle><CardDescription>Tulis sendiri (boleh ide mentah). Comel memeriksanya dalam beberapa menit; yang belum kuat ditulis ulang AI jadi utas HEIA untuk Anda setujui.</CardDescription></CardHeader>
       <CardContent className="flex flex-col gap-3 px-4">
-        <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={4} placeholder="Baris pertama yang membuat orang berhenti menggulir…" />
+        <UtasEditor parts={parts} onChange={setParts} placeholder="Baris pertama yang membuat orang berhenti menggulir…" />
         <div className="flex flex-wrap items-end gap-3">
           <div className="flex flex-col gap-1"><Label htmlFor="nt">Topic tag</Label><Input id="nt" value={topic} onChange={(e) => setTopic(e.target.value)} placeholder="Kuliner Bogor" className="w-48" /></div>
           <div className="flex flex-col gap-1"><Label htmlFor="na">Jadwal</Label><Input id="na" type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className="w-56" /></div>
-          <span className={`text-xs ${text.length > 500 ? 'text-destructive' : 'text-muted-foreground'}`}>{text.length}/500</span>
-          <Button className="ml-auto" disabled={busy === 'new' || !text.trim() || text.length > 500} onClick={() => run('new', async () => {
-            await api('/posts', { method: 'POST', body: { accountId, text, topic, scheduleAt: fromLocalInput(at) } });
-            setText(''); setTopic(''); setAt('');
+          <Button className="ml-auto" disabled={busy === 'new' || !utasValid(parts)} onClick={() => run('new', async () => {
+            await api('/posts', { method: 'POST', body: { accountId, ...splitUtas(parts), topic, scheduleAt: fromLocalInput(at) } });
+            setParts(['']); setTopic(''); setAt('');
             toast.success('Draf disimpan, menunggu pemeriksaan');
             onSaved();
           })}><Plus />Simpan draf</Button>
@@ -182,7 +221,7 @@ function PostCard({ p, dryRun, onChange }: { p: PostJ; dryRun: boolean; onChange
   const r = (p.review || null) as Review | null;
   const st = STATUS[p.status] || { label: p.status, t: 'muted' as const };
   const [editing, setEditing] = useState(false);
-  const [text, setText] = useState(p.text);
+  const [parts, setParts] = useState<string[]>([p.text, ...(p.replies || [])]);
   const [topic, setTopic] = useState(p.topic);
   const [at, setAt] = useState(toLocalInput(p.scheduleAt));
   const { busy, run } = useAction();
@@ -204,24 +243,29 @@ function PostCard({ p, dryRun, onChange }: { p: PostJ; dryRun: boolean; onChange
 
         {editing ? (
           <div className="flex flex-col gap-2">
-            <Textarea value={text} onChange={(e) => setText(e.target.value)} rows={5} />
+            <UtasEditor parts={parts} onChange={setParts} />
             <div className="flex flex-wrap items-end gap-3">
               <div className="flex flex-col gap-1"><Label htmlFor={`t${p.id}`}>Topic tag</Label><Input id={`t${p.id}`} value={topic} onChange={(e) => setTopic(e.target.value)} className="w-48" /></div>
               <div className="flex flex-col gap-1"><Label htmlFor={`a${p.id}`}>Jadwal</Label><Input id={`a${p.id}`} type="datetime-local" value={at} onChange={(e) => setAt(e.target.value)} className="w-56" /></div>
-              <span className={`text-xs ${text.length > 500 ? 'text-destructive' : 'text-muted-foreground'}`}>{text.length}/500</span>
-              <Button size="sm" className="ml-auto" disabled={busy === 'save' || !text.trim() || text.length > 500} onClick={() => run('save', async () => {
-                await api(`/posts/${p.id}`, { method: 'PUT', body: { text, topic, scheduleAt: fromLocalInput(at) } });
+              <Button size="sm" className="ml-auto" disabled={busy === 'save' || !utasValid(parts)} onClick={() => run('save', async () => {
+                await api(`/posts/${p.id}`, { method: 'PUT', body: { ...splitUtas(parts), topic, scheduleAt: fromLocalInput(at) } });
                 toast.success('Disimpan, akan diperiksa ulang'); setEditing(false); onChange();
               })}><Check />Simpan</Button>
               <Button size="sm" variant="ghost" onClick={() => setEditing(false)}>Batal</Button>
             </div>
           </div>
-        ) : <p className="whitespace-pre-wrap text-sm">{p.text}</p>}
+        ) : <UtasView parts={[p.text, ...(p.replies || [])]} />}
+        {p.slot?.kerangka ? (
+          <details className="text-xs text-muted-foreground">
+            <summary className="cursor-pointer">Kerangka cerita (Story Spine)</summary>
+            <ol className="mt-1 list-decimal pl-5">{p.slot.kerangka.split(' / ').map((k, i) => <li key={i}>{k}</li>)}</ol>
+          </details>
+        ) : null}
 
         {p.status === 'revision' && p.revision ? (
           <div className="flex flex-col gap-2 rounded-lg border border-amber-500/40 bg-amber-500/10 p-3">
             <p className="text-xs font-semibold">Revisi dari AI (menunggu persetujuan):</p>
-            <p className="whitespace-pre-wrap text-sm">{p.revision}</p>
+            <UtasView parts={[p.revision, ...(p.revisionReplies || [])]} tone="revision" />
             <div className="flex gap-2">
               <Button size="sm" disabled={!!busy} onClick={() => act('acc', `/posts/${p.id}/revision`, { action: 'accept' }, 'Revisi dipakai, diperiksa ulang')}><Check />Pakai revisi</Button>
               <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act('rej', `/posts/${p.id}/revision`, { action: 'reject' }, 'Revisi ditolak, silakan edit sendiri')}><X />Tolak</Button>
@@ -231,7 +275,8 @@ function PostCard({ p, dryRun, onChange }: { p: PostJ; dryRun: boolean; onChange
 
         {r ? (
           <div className="flex flex-col gap-2 text-sm">
-            <ul className="grid grid-cols-3 gap-2">
+            <ul className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              <ScoreRow label="Cerita" s={r.cerita} />
               <ScoreRow label="Plan" s={r.plan} />
               <ScoreRow label="Viral" s={r.viral} />
               <ScoreRow label="Audit" s={r.audit} />
@@ -248,6 +293,9 @@ function PostCard({ p, dryRun, onChange }: { p: PostJ; dryRun: boolean; onChange
           ) : null}
           {p.status !== 'published' && p.status !== 'scheduled' ? (
             <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act('chk', `/posts/${p.id}/check`, {}, 'Pemeriksaan selesai')}><RefreshCw />{busy === 'chk' ? 'Memeriksa…' : 'Periksa sekarang'}</Button>
+          ) : null}
+          {!['published', 'scheduled'].includes(p.status) ? (
+            <Button size="sm" variant="outline" disabled={!!busy} onClick={() => act('rw', `/posts/${p.id}/rewrite`, {}, 'Utas HEIA siap, cek revisinya')}><Sparkles />{busy === 'rw' ? 'Menulis…' : 'Tulis ulang (HEIA)'}</Button>
           ) : null}
           {p.status !== 'published' ? <Button size="sm" variant="ghost" onClick={() => setEditing((e) => !e)}><Pencil />Edit</Button> : null}
           <Button size="sm" variant="ghost" className="text-destructive" disabled={!!busy} onClick={() => {

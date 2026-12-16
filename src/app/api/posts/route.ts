@@ -16,7 +16,7 @@ export const POST = route(async (req) => {
   const v = postSchema.parse(await body(req));
   if (!(await getAccount(v.accountId))) throw new HttpError(404, 'Akun tidak ditemukan');
   const [p] = await db.insert(posts).values({
-    accountId: v.accountId, text: v.text, topic: v.topic, scheduleAt: v.scheduleAt ? new Date(v.scheduleAt) : null, status: 'draft', source: 'manual',
+    accountId: v.accountId, text: v.text, replies: v.replies || [], topic: v.topic, scheduleAt: v.scheduleAt ? new Date(v.scheduleAt) : null, status: 'draft', source: 'manual',
   }).returning();
   return p;
 });

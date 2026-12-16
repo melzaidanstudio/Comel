@@ -216,14 +216,16 @@ export const tags = pgTable('tags', {
 export const posts = pgTable('posts', {
   id: serial().primaryKey(),
   accountId: integer().notNull().references(() => threadsAccounts.id, { onDelete: 'cascade' }),
-  text: text().notNull().default(''),
+  text: text().notNull().default(''), // postingan utama (bagian 1 utas)
+  replies: jsonb().$type<string[]>().notNull().default([]), // bagian 2.. utas (dikirim sebagai rantai balasan)
   topic: text().notNull().default(''), // topic tag Threads (satu)
   scheduleAt: tz(),
   status: text().notNull().default('draft'),
   source: text().notNull().default('manual'), // manual | plan
   slot: jsonb().$type<Record<string, string> | null>(), // slot rencana: hari, jam, tipe, format, rumus, sudut
   review: jsonb().$type<Record<string, unknown> | null>(), // hasil pemeriksaan terakhir
-  revision: text().notNull().default(''), // tulisan ulang AI yang menunggu persetujuan
+  revision: text().notNull().default(''), // tulisan ulang AI yang menunggu persetujuan (bagian 1)
+  revisionReplies: jsonb().$type<string[]>().notNull().default([]), // bagian 2.. revisi
   replizScheduleId: text().notNull().default(''),
   postUrl: text().notNull().default(''),
   error: text().notNull().default(''),

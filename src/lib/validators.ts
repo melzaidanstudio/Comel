@@ -61,6 +61,9 @@ export const accountSchema = z.object({
 export const postSchema = z.object({
   accountId: z.number().int().positive(),
   text: z.string().trim().min(1, 'isi postingan kosong').max(500, 'maksimal 500 karakter (batas Threads)'),
+  // bagian lanjutan utas (dikirim sebagai rantai balasan)
+  replies: z.array(z.string().trim().max(500, 'tiap bagian utas maksimal 500 karakter')).max(9, 'maksimal 10 bagian utas')
+    .transform((xs) => xs.filter(Boolean)).optional(),
   topic: z.string().trim().max(50).transform((s) => s.replace(/^#/, '')).default(''),
   scheduleAt: z.string().datetime({ offset: true }).nullable().optional(),
 });

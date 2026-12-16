@@ -16,9 +16,10 @@ export const PUT = route(async (req, ctx: Ctx) => {
   await unschedule(p);
   const [row] = await db.update(posts).set({
     ...(v.text !== undefined ? { text: v.text } : {}),
+    ...(v.replies !== undefined ? { replies: v.replies } : {}),
     ...(v.topic !== undefined ? { topic: v.topic } : {}),
     ...(v.scheduleAt !== undefined ? { scheduleAt: v.scheduleAt ? new Date(v.scheduleAt) : null } : {}),
-    status: 'draft', revision: '', replizScheduleId: '', error: '', updatedAt: new Date(),
+    status: 'draft', revision: '', revisionReplies: [], replizScheduleId: '', error: '', updatedAt: new Date(),
   }).where(eq(posts.id, p.id)).returning();
   return row;
 });
