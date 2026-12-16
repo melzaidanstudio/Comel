@@ -13,6 +13,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   metricLookupMax: 30, // maks postingan yang dicek metrik viralnya via Lightpanda per putaran (±5 dtk/postingan)
   maxChars: 280, // Threads maks 500
   skipSensitive: true,
+  threadsSkill: true, // aturan menulis & pembersih teks dari threads-skill (threads-balas + threads-human)
 };
 
 export async function getSettings(): Promise<AppSettings> {

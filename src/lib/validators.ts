@@ -21,6 +21,7 @@ export const settingsSchema = z.object({
   metricLookupMax: int(0, 50),
   maxChars: int(20, 500),
   skipSensitive: z.boolean(),
+  threadsSkill: z.boolean(),
 }).partial();
 
 export const providerSchema = z.object({

@@ -2,6 +2,8 @@ import { asc, desc, eq } from 'drizzle-orm';
 import { db } from './db';
 import { providers, type Provider } from './db/schema';
 import { revealSecret } from './secrets';
+import { bersihkan, tandaiStruktur } from './threads-skill/humanize';
+import { COMMENT_RULES, REPLY_RULES } from './threads-skill/rules';
 import { getSettings } from './settings';
 import type { Post } from './types';
 
@@ -138,10 +140,12 @@ export async function generateReply({ provider, persona, kind, post, instruction
   const settings = await getSettings();
   const maxChars = Math.min(500, Number(settings.maxChars) || 280);
   const noun = kind === 'reply' ? 'balasan' : 'komentar';
+  const useSkill = settings.threadsSkill !== false;
 
   const system = [
     persona.soul,
     persona.memory ? `\n---\n## Memori (fakta yang kamu ketahui)\n${persona.memory}` : '',
+    useSkill ? `\n---\n${kind === 'reply' ? REPLY_RULES : COMMENT_RULES}` : '',
     `\n---\n## Aturan output
 - Tulis HANYA teks ${noun} yang akan diposting di Threads, tanpa pembuka, tanpa tanda kutip.
 - Maksimal ${maxChars} karakter.
@@ -167,9 +171,24 @@ export async function generateReply({ provider, persona, kind, post, instruction
   if (recentTexts.length) lines.push(`\nKomentar kamu sebelumnya (jangan diulang gayanya persis):\n${recentTexts.map((t) => `- ${t}`).join('\n')}`);
   lines.push(`\nTulis ${noun} kamu sekarang:`);
 
-  const raw = await chat(provider, [{ role: 'system', content: system }, { role: 'user', content: lines.join('\n') }]);
-  const text = cleanReply(raw, maxChars);
+  const messages: Msg[] = [{ role: 'system', content: system }, { role: 'user', content: lines.join('\n') }];
+  // threads-human: bersihkan jejak mesin (em dash, karakter tak terlihat, kata klise AI)
+  const finish = (raw: string) => {
+    const t = cleanReply(raw, maxChars);
+    return useSkill && t && t !== 'SKIP' ? cleanReply(bersihkan(t).text, maxChars) : t;
+  };
+  let text = finish(await chat(provider, messages));
   // kosong biasanya karena model penalaran kehabisan maxTokens → anggap gagal, jangan dianggap SKIP
   if (!text) throw new Error('AI mengembalikan teks kosong (coba naikkan Max tokens atau ganti model)');
+
+  // pola struktur khas AI tidak bisa diperbaiki otomatis → minta AI menulis ulang sekali
+  const pola = useSkill && text !== 'SKIP' ? tandaiStruktur(text) : [];
+  if (pola.length) {
+    const again = finish(await chat(provider, [...messages, { role: 'assistant', content: text }, {
+      role: 'user',
+      content: `Tulis ulang ${noun} itu dengan makna yang sama tanpa pola berikut: ${pola.map((p) => `${p.nama} (${p.saran})`).join('; ')}. Jawab hanya teks ${noun}nya.`,
+    }]).catch(() => ''));
+    if (again && again !== 'SKIP' && tandaiStruktur(again).length < pola.length) text = again;
+  }
   return text;
 }

@@ -85,3 +85,14 @@ test('bearerFrom: hanya token Comel yang dikenali', async () => {
   assert.equal(bearerFrom(new Headers({ authorization: 'Basic xyz' })), null);
   assert.equal(bearerFrom(new Headers()), null);
 });
+
+test('threads-skill humanize: em dash, karakter tak terlihat, kata klise, pola AI', async () => {
+  const { bersihkan, tandaiStruktur } = await import('../src/lib/threads-skill/humanize');
+  const r = bersihkan('Di era digital ini, sotonya enak​ banget — kuahnya “kental”… Buka 10–22. Cek https://x.co/a—b');
+  assert.ok(!/[—–​“”…]/.test(r.text.replace('https://x.co/a—b', '')), r.text);
+  assert.match(r.text, /^Sotonya enak banget, kuahnya "kental"\.\.\./);
+  assert.match(r.text, /10-22/);
+  assert.ok(r.changes.some((c) => c.includes('em/en dash')));
+  assert.deepEqual(tandaiStruktur('Ini bukan sekadar soto, tapi pengalaman.').map((p) => p.nama), ['bukan sekadar X, tapi Y']);
+  assert.equal(tandaiStruktur('Kuahnya kental, porsinya pas buat berdua.').length, 0);
+});

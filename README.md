@@ -223,6 +223,14 @@ Per akun: komentar orang di **postingan akun itu** diambil dari antrean komentar
 
 ---
 
+## Gaya tulis threads-skill
+
+Komentar dan balasan AI memakai aturan dari [threads-skill](https://github.com/melzaidanstudio/threads-skill) (MIT):
+**threads-balas** (9 jenis komentar, tanpa pembuka klise seperti "Mantap"/"Setuju banget", 1–3 kalimat, tanpa jualan;
+balasan kolom komentar disortir: pertanyaan dijawab, spam/pembenci di-SKIP) dan **threads-human** (tanpa em/en dash,
+karakter tak terlihat, kata klise AI; pola kalimat khas AI ditulis ulang sekali oleh AI). Leksikon: `src/lib/threads-skill/slop.json`
+(boleh diedit). Matikan di Pengaturan → "Gaya tulis threads-skill".
+
 ## Token akses API (untuk Claude / otomasi)
 
 Pengaturan → **Token akses API** → **Buat token**. Token (`comel_…`) hanya tampil sekali; yang disimpan hanya hash-nya.

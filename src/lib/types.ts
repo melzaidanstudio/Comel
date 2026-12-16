@@ -37,4 +37,5 @@ export type AppSettings = {
   delayMaxSeconds: number;
   maxChars: number;
   skipSensitive: boolean;
+  threadsSkill: boolean;
 };

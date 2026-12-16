@@ -154,6 +154,8 @@ export default function SettingsPage() {
                   help="Default 180–600 detik (3–10 menit), sama dengan pacing Repliz." />
                 <NumberField label="Jeda antar komentar maksimal (detik)" value={f.delayMaxSeconds} onChange={(v) => setF({ ...f, delayMaxSeconds: v })} />
                 <SwitchField className="sm:col-span-2" label="AI melewati postingan sensitif (duka, SARA, politik, dewasa)" checked={f.skipSensitive} onChange={(v) => setF({ ...f, skipSensitive: v })} />
+                <SwitchField className="sm:col-span-2" label="Gaya tulis threads-skill" checked={f.threadsSkill ?? true} onChange={(v) => setF({ ...f, threadsSkill: v })}
+                  help="Komentar & balasan mengikuti aturan threads-balas (9 jenis komentar, tanpa pembuka klise, tanpa jualan) dan dibersihkan threads-human (tanpa em dash, kata klise AI, pola kalimat AI ditulis ulang)." />
               </Section>
             </CardContent>
           </Card>
