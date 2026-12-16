@@ -231,6 +231,29 @@ balasan kolom komentar disortir: pertanyaan dijawab, spam/pembenci di-SKIP) dan 
 karakter tak terlihat, kata klise AI; pola kalimat khas AI ditulis ulang sekali oleh AI). Leksikon: `src/lib/threads-skill/slop.json`
 (boleh diedit). Matikan di Pengaturan → "Gaya tulis threads-skill".
 
+## Postingan terjadwal (studio)
+
+Menu **Postingan** mengelola postingan akun sendiri. Isinya bisa ditulis sendiri ("Draf baru") atau ditulis AI dari rencana mingguan.
+Nyalakan **Studio aktif** per akun. Worker lalu menjalankan tiga skill threads-skill secara berkala:
+
+| Skill | Kapan | Isi |
+|---|---|---|
+| threads-audit | tiap 24 jam | hingga 30 postingan sendiri (Content API Repliz + statistik), kelipatan median, STOP / PERBANYAK |
+| threads-viral | tiap 7 hari | 3 kata kunci niche → Research API (TOP) → metrik lewat Lightpanda (bila ada) → rumus hook dominan |
+| threads-plan | tiap 7 hari | N slot (1–7 per minggu) untuk 7 hari ke depan; AI menulis draf per slot bila "AI menulis draf dari rencana" nyala |
+
+**Pemeriksaan** berjalan tiap 5 menit untuk draf baru, dan tiap 6 jam untuk draf yang menunggu persetujuan:
+- lint `threads-post` (≤500 karakter, tanpa em/en dash atau karakter tak terlihat, satu tag topik);
+- skor AI 0–100 untuk plan, viral, dan audit. Draf lolos bila semua skor ≥60, rata-rata ≥70, dan lint bersih.
+- Bila tidak lolos, AI menulis revisi yang sudah dibersihkan threads-human. Revisi tidak dipakai sebelum Anda menekan **Pakai revisi**.
+
+**Dry-run** menentukan apa yang terjadi pada draf yang lolos:
+- **Nyala:** draf menunggu tombol **Setujui & jadwalkan**.
+- **Mati:** draf langsung dikirim ke jadwal Repliz (`POST /public/schedule`, paket Premium ke atas).
+
+Status terbit datang dari webhook Repliz tipe `schedule` atau dari pengecekan berkala. Mengedit atau menghapus postingan
+terjadwal ikut membatalkan jadwalnya di Repliz. Langkah otomatis yang gagal dicoba lagi 1 jam kemudian, agar kuota tidak terbuang.
+
 ## Token akses API (untuk Claude / otomasi)
 
 Pengaturan → **Token akses API** → **Buat token**. Token (`comel_…`) hanya tampil sekali; yang disimpan hanya hash-nya.
@@ -246,7 +269,8 @@ Jangan menempel token di chat.
 
 Endpoint yang berguna: `GET/PUT /api/triggers[/id]`, `POST /api/triggers/{id}/preview`, `POST /api/triggers/{id}/run`,
 `POST /api/triggers/{id}/recommend`, `GET /api/logs?limit=50`, `GET /api/actions`, `GET/PUT /api/settings`,
-`GET/PUT /api/accounts[/id]`, `GET /api/inbox`.
+`GET/PUT /api/accounts[/id]`, `GET /api/inbox`, `GET/POST /api/posts`, `PUT/DELETE /api/posts/{id}`,
+`POST /api/posts/{id}/check|approve|revision`, `GET /api/studio?accountId=`, `POST /api/studio/run`.
 
 ## Struktur proyek
 

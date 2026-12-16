@@ -1,9 +1,11 @@
-import type { Action, Tag, Trigger } from '@/lib/db/schema';
+import type { Action, Insight, PostRow, Tag, Trigger } from '@/lib/db/schema';
 import type { Json } from '@/lib/client';
 import type { PublicAccount, PublicProvider } from '@/lib/public';
 import type { AppSettings, EvaluatedPost } from '@/lib/types';
 
 export type TriggerJ = Json<Trigger>;
+export type PostJ = Json<PostRow>;
+export type InsightJ = Json<Insight>;
 export type AccountJ = Json<PublicAccount>;
 export type ProviderJ = Json<PublicProvider>;
 export type TagJ = Json<Tag>;

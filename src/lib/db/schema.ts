@@ -106,6 +106,11 @@ export const threadsAccounts = pgTable('threads_accounts', {
   nextReplyAt: tz(),
   lastReplyStatus: text().notNull().default(''),
   statusNote: text().notNull().default(''),
+  // studio postingan (jadwal + pemeriksaan threads-audit/viral/plan)
+  postEnabled: boolean().notNull().default(false),
+  postDryRun: boolean().notNull().default(true), // true: draf lolos menunggu Setujui; false: langsung ke jadwal Repliz
+  postAutoPlan: boolean().notNull().default(true), // AI menulis draf dari rencana mingguan
+  postsPerWeek: integer().notNull().default(5),
   createdAt: createdAt(),
 });
 
@@ -207,7 +212,38 @@ export const tags = pgTable('tags', {
   lastSeen: createdAt(),
 });
 
+/** Postingan terjadwal milik akun sendiri. status: draft | revision | needs_edit | ready | scheduled | published | failed */
+export const posts = pgTable('posts', {
+  id: serial().primaryKey(),
+  accountId: integer().notNull().references(() => threadsAccounts.id, { onDelete: 'cascade' }),
+  text: text().notNull().default(''),
+  topic: text().notNull().default(''), // topic tag Threads (satu)
+  scheduleAt: tz(),
+  status: text().notNull().default('draft'),
+  source: text().notNull().default('manual'), // manual | plan
+  slot: jsonb().$type<Record<string, string> | null>(), // slot rencana: hari, jam, tipe, format, rumus, sudut
+  review: jsonb().$type<Record<string, unknown> | null>(), // hasil pemeriksaan terakhir
+  revision: text().notNull().default(''), // tulisan ulang AI yang menunggu persetujuan
+  replizScheduleId: text().notNull().default(''),
+  postUrl: text().notNull().default(''),
+  error: text().notNull().default(''),
+  checkedAt: tz(),
+  createdAt: createdAt(),
+  updatedAt: createdAt(),
+}, (t) => [index().on(t.accountId, t.status)]);
+
+/** Laporan berkala per akun: kind = audit | viral | plan. */
+export const insights = pgTable('insights', {
+  id: serial().primaryKey(),
+  accountId: integer().notNull().references(() => threadsAccounts.id, { onDelete: 'cascade' }),
+  kind: text().notNull(),
+  data: jsonb().$type<Record<string, unknown>>().notNull(),
+  createdAt: createdAt(),
+}, (t) => [index().on(t.accountId, t.kind, t.createdAt)]);
+
 export type Provider = typeof providers.$inferSelect;
+export type PostRow = typeof posts.$inferSelect;
+export type Insight = typeof insights.$inferSelect;
 export type ThreadsAccount = typeof threadsAccounts.$inferSelect;
 export type Trigger = typeof triggers.$inferSelect;
 export type Action = typeof actions.$inferSelect;

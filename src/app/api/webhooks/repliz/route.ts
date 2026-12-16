@@ -3,6 +3,7 @@ import { eq } from 'drizzle-orm';
 import { db } from '@/lib/db';
 import { threadsAccounts } from '@/lib/db/schema';
 import { nudgeReplies } from '@/lib/engine';
+import { applyScheduleEvent } from '@/lib/studio/review';
 import { log } from '@/lib/logger';
 import { ensureWebhookToken } from '@/lib/repliz';
 
@@ -44,6 +45,11 @@ export async function POST(req: Request) {
         : 'akun Repliz ini belum ditambahkan di Comel — tambahkan lewat Akun Threads → Tambah dari Repliz';
       await log('warn', 'webhook', `Komentar baru di Threads (${ev.accountId}) tidak dibalas: ${why}. Isi: ${text} (peringatan ini muncul maks. sekali per jam per akun)`);
     }
+  } else if (ev.type === 'schedule') {
+    // postingan terjadwal terbit / gagal → perbarui status di studio postingan
+    const d = (ev.data || {}) as { id?: string; _id?: string; status?: string; errorMessage?: string; postUrl?: string };
+    const n = await applyScheduleEvent(String(d.id || d._id || ''), String(d.status || ''), d.errorMessage, d.postUrl);
+    if (n) await log('info', 'webhook', `Jadwal ${d.id || d._id}: ${d.status}${d.errorMessage ? ` (${d.errorMessage})` : ''}`);
   } else if (ev.type === 'keyword_match') {
     await log('info', 'webhook', `Keyword Watch menemukan postingan (${ev.accountId})`);
   }

@@ -7,6 +7,7 @@ import { runReplyJob, runTrigger } from './engine';
 import { resolveActiveHours, withinActiveHours } from './hours';
 import { log } from './logger';
 import { getSettings } from './settings';
+import { studioTick } from './studio/review';
 
 const TICK_MS = 20_000;
 let ticking = false;
@@ -84,5 +85,9 @@ export function startScheduler() {
   setTimeout(() => { void syncAccounts(); }, 5000);
   setInterval(tick, TICK_MS);
   setTimeout(tick, 3000);
+  // studio postingan: laporan berkala, pemeriksaan draf, penjadwalan, sinkron status
+  const studio = () => { studioTick().catch((e) => log('error', 'studio', (e as Error).message)); };
+  setInterval(studio, 5 * 60_000);
+  setTimeout(studio, 60_000);
   void log('info', 'scheduler', 'Penjadwal berjalan');
 }

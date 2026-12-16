@@ -51,6 +51,18 @@ export const accountSchema = z.object({
   replyInstruction: z.string().max(5000),
   replyDryRun: z.boolean(),
   replyActiveHours: activeHours,
+  // studio postingan (opsional: diatur dari halaman Postingan)
+  postEnabled: z.boolean().optional(),
+  postDryRun: z.boolean().optional(),
+  postAutoPlan: z.boolean().optional(),
+  postsPerWeek: int(1, 7).optional(),
+});
+
+export const postSchema = z.object({
+  accountId: z.number().int().positive(),
+  text: z.string().trim().min(1, 'isi postingan kosong').max(500, 'maksimal 500 karakter (batas Threads)'),
+  topic: z.string().trim().max(50).transform((s) => s.replace(/^#/, '')).default(''),
+  scheduleAt: z.string().datetime({ offset: true }).nullable().optional(),
 });
 
 export const replizKeysSchema = z.object({

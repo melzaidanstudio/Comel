@@ -370,3 +370,32 @@ export function contentToPost(c: ReplizContent): Post {
     tag: topic ? { id: '', name: topic, display: topic, community: false } : null,
   };
 }
+
+// ---------- studio postingan: jadwal & konten sendiri ----------
+export type ReplizSchedule = {
+  _id?: string; id?: string;
+  status?: 'pending' | 'process' | 'error' | 'success';
+  postUrl?: string; errorMessage?: string; scheduleAt?: string;
+};
+
+export const scheduleIdOf = (s: ReplizSchedule | null | undefined) => String(s?._id || s?.id || '');
+
+/** Jadwalkan postingan teks Threads (Premium+). Tidak diulang otomatis setelah terkirim (lihat sendWithRetry). */
+export function createSchedule(body: { accountId: string; description: string; scheduleAt: string; topic?: string }) {
+  return call<ReplizSchedule>('POST', '/public/schedule', {
+    body: { accountId: body.accountId, type: 'text', description: body.description, scheduleAt: body.scheduleAt, ...(body.topic ? { topic: body.topic } : {}) },
+  });
+}
+
+export const getSchedule = (id: string) => call<ReplizSchedule>('GET', `/public/schedule/${encodeURIComponent(id)}`);
+export const deleteSchedule = (id: string) => call<unknown>('DELETE', `/public/schedule/${encodeURIComponent(id)}`);
+
+/** Postingan milik akun sendiri (terbaru dulu). */
+export function listOwnContent(accountId: string, nextToken?: string) {
+  return call<{ docs: ReplizContent[]; nextToken?: string }>('GET', '/public/content', { query: { accountId, nextToken } });
+}
+
+export type ContentStatistic = { like?: number; comment?: number; share?: number; insight?: Record<string, unknown> | null };
+export function contentStatistic(contentId: string, accountId: string) {
+  return call<ContentStatistic>('GET', `/public/content/${encodeURIComponent(contentId)}/statistic`, { query: { accountId } });
+}
