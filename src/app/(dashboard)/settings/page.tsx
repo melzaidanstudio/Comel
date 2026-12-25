@@ -156,6 +156,9 @@ export default function SettingsPage() {
                 <SwitchField className="sm:col-span-2" label="AI melewati postingan sensitif (duka, SARA, politik, dewasa)" checked={f.skipSensitive} onChange={(v) => setF({ ...f, skipSensitive: v })} />
                 <SwitchField className="sm:col-span-2" label="Gaya tulis threads-skill" checked={f.threadsSkill ?? true} onChange={(v) => setF({ ...f, threadsSkill: v })}
                   help="Komentar & balasan mengikuti aturan threads-balas (9 jenis komentar, tanpa pembuka klise, tanpa jualan) dan dibersihkan threads-human (tanpa em dash, kata klise AI, pola kalimat AI ditulis ulang)." />
+                <SelectField className="sm:col-span-2" label="Gaya bahasa balasan" value={f.replyVoice ?? 'tiktok'} onChange={(v) => setF({ ...f, replyVoice: v as AppSettings['replyVoice'] })}
+                  options={[['tiktok', 'Komentar TikTok (warganetizer): pendek, huruf kecil, santai'], ['threads', 'Threads biasa: kalimat lengkap']]}
+                  help="TikTok: 4–12 kata, mulai huruf kecil, tanpa titik di akhir, paling banyak satu emoji di ujung, tanpa umpatan (mode disaring). Berlaku untuk komentar trigger dan balasan komentar." />
               </Section>
             </CardContent>
           </Card>

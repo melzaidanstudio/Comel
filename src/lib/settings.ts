@@ -14,6 +14,7 @@ export const DEFAULT_SETTINGS: AppSettings = {
   maxChars: 280, // Threads maks 500
   skipSensitive: true,
   threadsSkill: true, // aturan menulis & pembersih teks dari threads-skill (threads-balas + threads-human)
+  replyVoice: 'tiktok', // standar balasan: suara komentar TikTok dari warganetizer (pendek, huruf kecil, tanpa titik)
 };
 
 export async function getSettings(): Promise<AppSettings> {

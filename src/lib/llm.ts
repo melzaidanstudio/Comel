@@ -4,6 +4,8 @@ import { providers, type Provider } from './db/schema';
 import { revealSecret } from './secrets';
 import { bersihkan, tandaiStruktur } from './threads-skill/humanize';
 import { COMMENT_RULES, REPLY_RULES } from './threads-skill/rules';
+import { umpatanDi } from './warganetizer/saringan';
+import { TIKTOK_COMMENT_RULES, TIKTOK_REPLY_RULES, rapikanTiktok, tandaiTiktok } from './warganetizer/tiktok';
 import { getSettings } from './settings';
 import type { Post } from './types';
 
@@ -116,6 +118,9 @@ export function outputProblem(text: string, targetUser = ''): string {
   const me = targetUser.toLowerCase();
   const mention = (text.match(/(^|[^\w@])@([\w.]{2,30})/g) || []).map((m) => m.replace(/^[^@]*@/, '').toLowerCase().replace(/\.$/, ''));
   if (mention.some((u) => u !== me)) return 'menyebut akun lain';
+  // warganetizer mode disaring: umpatan dan ejekan kelompok tidak pernah dikirim
+  const ump = umpatanDi(text);
+  if (ump.length) return `berisi umpatan/kata terlarang (${ump.join(', ')})`;
   return '';
 }
 
@@ -141,11 +146,13 @@ export async function generateReply({ provider, persona, kind, post, instruction
   const maxChars = Math.min(500, Number(settings.maxChars) || 280);
   const noun = kind === 'reply' ? 'balasan' : 'komentar';
   const useSkill = settings.threadsSkill !== false;
+  const tiktok = settings.replyVoice !== 'threads';
 
   const system = [
     persona.soul,
     persona.memory ? `\n---\n## Memori (fakta yang kamu ketahui)\n${persona.memory}` : '',
     useSkill ? `\n---\n${kind === 'reply' ? REPLY_RULES : COMMENT_RULES}` : '',
+    tiktok ? `\n---\n${kind === 'reply' ? TIKTOK_REPLY_RULES : TIKTOK_COMMENT_RULES}` : '',
     `\n---\n## Aturan output
 - Tulis HANYA teks ${noun} yang akan diposting di Threads, tanpa pembuka, tanpa tanda kutip.
 - Maksimal ${maxChars} karakter.
@@ -174,21 +181,28 @@ export async function generateReply({ provider, persona, kind, post, instruction
   const messages: Msg[] = [{ role: 'system', content: system }, { role: 'user', content: lines.join('\n') }];
   // threads-human: bersihkan jejak mesin (em dash, karakter tak terlihat, kata klise AI)
   const finish = (raw: string) => {
-    const t = cleanReply(raw, maxChars);
-    return useSkill && t && t !== 'SKIP' ? cleanReply(bersihkan(t).text, maxChars) : t;
+    let t = cleanReply(raw, maxChars);
+    if (useSkill && t && t !== 'SKIP') t = cleanReply(bersihkan(t).text, maxChars);
+    // warganetizer: bentuk komentar TikTok (huruf kecil di awal, tanpa titik akhir, satu emoji di ujung)
+    if (tiktok && t && t !== 'SKIP') t = rapikanTiktok(t);
+    return t;
   };
+  const masalah = (t: string) => [
+    ...(useSkill ? tandaiStruktur(t).map((p) => ({ nama: p.nama, saran: p.saran })) : []),
+    ...(tiktok ? tandaiTiktok(t, kind) : []),
+  ];
   let text = finish(await chat(provider, messages));
   // kosong biasanya karena model penalaran kehabisan maxTokens → anggap gagal, jangan dianggap SKIP
   if (!text) throw new Error('AI mengembalikan teks kosong (coba naikkan Max tokens atau ganti model)');
 
-  // pola struktur khas AI tidak bisa diperbaiki otomatis → minta AI menulis ulang sekali
-  const pola = useSkill && text !== 'SKIP' ? tandaiStruktur(text) : [];
+  // pola struktur khas AI / bentuk yang bukan suara TikTok tidak bisa diperbaiki otomatis → minta AI menulis ulang sekali
+  const pola = text !== 'SKIP' ? masalah(text) : [];
   if (pola.length) {
     const again = finish(await chat(provider, [...messages, { role: 'assistant', content: text }, {
       role: 'user',
-      content: `Tulis ulang ${noun} itu dengan makna yang sama tanpa pola berikut: ${pola.map((p) => `${p.nama} (${p.saran})`).join('; ')}. Jawab hanya teks ${noun}nya.`,
+      content: `Tulis ulang ${noun} itu dengan makna yang sama tanpa masalah berikut: ${pola.map((p) => `${p.nama} (${p.saran})`).join('; ')}. Jawab hanya teks ${noun}nya.`,
     }]).catch(() => ''));
-    if (again && again !== 'SKIP' && tandaiStruktur(again).length < pola.length) text = again;
+    if (again && again !== 'SKIP' && masalah(again).length < pola.length) text = again;
   }
   return text;
 }

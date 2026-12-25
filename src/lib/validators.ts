@@ -22,6 +22,7 @@ export const settingsSchema = z.object({
   maxChars: int(20, 500),
   skipSensitive: z.boolean(),
   threadsSkill: z.boolean(),
+  replyVoice: z.enum(['tiktok', 'threads']),
 }).partial();
 
 export const providerSchema = z.object({

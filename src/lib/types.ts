@@ -38,4 +38,6 @@ export type AppSettings = {
   maxChars: number;
   skipSensitive: boolean;
   threadsSkill: boolean;
+  /** Gaya bentuk komentar & balasan: 'tiktok' (warganetizer, bawaan) atau 'threads' (threads-skill saja). */
+  replyVoice: 'tiktok' | 'threads';
 };

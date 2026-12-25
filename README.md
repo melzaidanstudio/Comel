@@ -231,6 +231,21 @@ balasan kolom komentar disortir: pertanyaan dijawab, spam/pembenci di-SKIP) dan 
 karakter tak terlihat, kata klise AI; pola kalimat khas AI ditulis ulang sekali oleh AI). Leksikon: `src/lib/threads-skill/slop.json`
 (boleh diedit). Matikan di Pengaturan → "Gaya tulis threads-skill".
 
+## Suara komentar TikTok (warganetizer), standar balasan
+
+Bentuk komentar dan balasan AI secara bawaan mengikuti preset **komentar TikTok** dari
+[warganetizer](https://github.com/dipqi/warganetizer) (MIT, © 2026 Pribadi Mumpuni Adhi dan dipqi), dalam **mode disaring**:
+
+- pendek (umumnya 4–12 kata, balasan lebih pendek lagi), mulai huruf kecil, tanpa titik di akhir;
+- paling banyak satu emoji di ujung (😭 🗿 😂), tanpa tagar, tanpa salam pembuka, tanpa ajakan ke khalayak;
+- singkatan secukupnya (1–2 kata), tanpa kata baku tulis (merupakan, tersebut, selain itu), tanpa slang basi (gaes, mantul);
+- tanpa umpatan sama sekali. Umpatan dan ejekan kelompok (autis, idiot, banci, dst.) juga diblok sebelum dikirim.
+
+Jenis komentar (threads-balas) dan aturan SKIP tetap berlaku; warganetizer mengatur bentuknya. Setelah AI menulis,
+Comel merapikan bentuknya tanpa AI (huruf kecil di awal, titik akhir, deret emoji, tagar). Bila masih ada yang bukan
+suara TikTok (terlalu panjang, kata baku, pemanjangan huruf bertumpuk, umpatan), AI diminta menulis ulang sekali.
+Kode: `src/lib/warganetizer/`. Ganti ke kalimat Threads biasa di Pengaturan → "Gaya bahasa balasan".
+
 ## Postingan terjadwal (studio)
 
 Menu **Postingan** mengelola postingan akun sendiri dalam bentuk **utas** (postingan utama + rantai balasan yang dikirim
