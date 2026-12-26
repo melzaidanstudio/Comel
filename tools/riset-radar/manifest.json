@@ -1,0 +1,16 @@
+{
+  "manifest_version": 3,
+  "name": "Riset Radar",
+  "version": "0.1.0",
+  "description": "Baca kartu iklan di Ad Library: boost Shopee vs mandiri, video yang dipakai banyak fanpage, dan lama iklan berjalan.",
+  "permissions": ["storage"],
+  "host_permissions": ["https://*.fbcdn.net/*"],
+  "background": { "service_worker": "background.js" },
+  "content_scripts": [
+    {
+      "matches": ["https://www.facebook.com/ads/library/*"],
+      "js": ["core.js", "content.js"],
+      "run_at": "document_idle"
+    }
+  ]
+}
