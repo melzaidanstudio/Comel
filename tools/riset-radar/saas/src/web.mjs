@@ -23,14 +23,14 @@ const serve = (f) => (req, rep) => {
 };
 
 const UUID = /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-// selama berjalan, note berisi langkah kerja browser (lihat worker.mjs)
-const COLS = `id, keyword, scope, source, max_ads, status, found, summary, created_at, finished_at, screenshot is not null as has_shot,
+// selama berjalan, note berisi langkah kerja dan summary berisi iklan yang baru masuk (lihat worker.mjs)
+const COLS = `id, keyword, scope, source, max_ads, status, found, summary, created_at, finished_at,
   case when status = 'berjalan' then '' else note end as note, case when status = 'berjalan' then note end as langkah,
-  floor(extract(epoch from heartbeat_at))::int as versi, greatest(0, floor(extract(epoch from now() - started_at)))::int as detik`;
+  greatest(0, floor(extract(epoch from now() - started_at)))::int as detik`;
 
 class Bad extends Error { constructor(msg, statusCode = 400) { super(msg); this.statusCode = statusCode; } }
 
-export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://localhost:3000', signup = process.env.ALLOW_SIGNUP !== 'false', loginLimit = 10, signupLimit = 5 } = {}) {
+export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://localhost:3000', signup = process.env.ALLOW_SIGNUP !== 'false', loginLimit = 10, signupLimit = 5, adsPerDay = +(process.env.MAX_ADS_PER_DAY || 1000) } = {}) {
   const origin = new URL(publicUrl).origin, secure = origin.startsWith('https:');
   const app = Fastify({ logger: process.env.NODE_ENV !== 'test', trustProxy: 1, bodyLimit: 3 * 1024 * 1024 });
   await app.register(cookie);
@@ -89,15 +89,18 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
 
   // ---------- riset ----------
   const plan = (u) => PLANS[u.plan] || PLANS.gratis;
-  const usedToday = async (id, db = pool) => (await db.query(`select count(*)::int as n from research where user_id = $1 and source = 'browser' and status not in ('diblokir','gagal') and not (status = 'dibatalkan' and started_at is null)
+  const usedToday = async (id, db = pool) => (await db.query(`select count(*)::int as n from research where user_id = $1 and source <> 'impor' and status not in ('diblokir','gagal') and not (status = 'dibatalkan' and started_at is null)
     and created_at >= date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta'`, [id])).rows[0].n;
+  // Tiap iklan dari Apify berbayar, jadi seluruh server punya satu batas harian di atas kuota per pengguna.
+  const adsToday = async (db) => (await db.query(`select coalesce(sum(case when status in ('antre','berjalan') then max_ads else found end), 0)::int as n from research where source = 'apify'
+    and created_at >= date_trunc('day', now() at time zone 'Asia/Jakarta') at time zone 'Asia/Jakarta'`)).rows[0].n;
   const keywordOf = (b) => {
     const k = String(b?.keyword || '').replace(/\s+/g, ' ').trim();
     if (k.length < 2 || k.length > 80) throw new Bad('Kata kunci harus 2 sampai 80 karakter.');
     return k;
   };
-  const mine = async (req, cols = COLS) => {
-    const r = UUID.test(req.params.id) && await one(`select ${cols} from research where id = $1 and user_id = $2 and deleted_at is null`, [req.params.id, req.user.id]);
+  const mine = async (req) => {
+    const r = UUID.test(req.params.id) && await one(`select ${COLS} from research where id = $1 and user_id = $2 and deleted_at is null`, [req.params.id, req.user.id]);
     if (!r) throw new Bad('Sesi riset tidak ditemukan.', 404);
     return r;
   };
@@ -109,11 +112,12 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     const keyword = keywordOf(req.body), scope = req.body.scope === 'shopee' ? 'shopee' : 'semua', p = plan(req.user);
     const max = Math.min(p.maxAds, Math.max(10, parseInt(req.body.maxAds, 10) || 60));
     const until = await blockedUntil();
-    if (until) throw new Bad('Facebook sedang membatasi server kami. Riset baru bisa dimulai lagi pukul ' + until.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB. Sementara itu, pakai ekstensi lalu impor CSV-nya.', 503);
+    if (until) throw new Bad('Layanan data iklan sedang tidak tersedia. Riset baru bisa dimulai lagi pukul ' + until.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB. Sementara itu, pakai ekstensi lalu impor CSV-nya.', 503);
     const c = await pool.connect();
-    try { // kunci per pengguna supaya kuota tidak bisa ditembus dengan klik bersamaan
-      await c.query('begin'); await c.query('select 1 from users where id = $1 for update', [req.user.id]);
+    try { // satu kunci untuk semua, supaya kuota dan batas harian tidak bisa ditembus dengan klik bersamaan
+      await c.query('begin'); await c.query('select pg_advisory_xact_lock(7236002)');
       if (await usedToday(req.user.id, c) >= p.perHari) throw new Bad(`Kuota paket ${p.nama} habis: ${p.perHari} sesi per hari.`, 429);
+      if (await adsToday(c) + max > adsPerDay) throw new Bad('Batas riset server untuk hari ini sudah tercapai. Coba jumlah iklan yang lebih kecil, tunggu pukul 00.00 WIB, atau pakai ekstensi lalu impor CSV-nya.', 503);
       const r = await c.query('insert into research (user_id, keyword, scope, max_ads) values ($1, $2, $3, $4) returning id', [req.user.id, keyword, scope, max]);
       await c.query('commit'); return r.rows[0];
     } catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
@@ -129,16 +133,11 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
   });
   app.get('/api/riset/:id', async (req) => {
     const r = await mine(req);
-    if (r.status === 'antre') { // tunggu: worker berhenti mengambil antrean selama jeda dari Facebook
+    if (r.status === 'antre') { // tunggu: worker berhenti mengambil antrean selama Apify menolak
       r.tunggu = await blockedUntil();
-      r.posisi = (await one(`select count(*)::int as n from research where status in ('antre','berjalan') and source = 'browser' and created_at < $1`, [r.created_at])).n + 1;
+      r.posisi = (await one(`select count(*)::int as n from research where status = 'antre' and created_at < $1`, [r.created_at])).n + 1;
     }
     return { riset: r, hasil: r.status === 'selesai' ? analyze(await adsOf(r.id)) : null };
-  });
-  app.get('/api/riset/:id/layar.jpg', async (req, rep) => {
-    const r = await mine(req, 'screenshot');
-    if (!r.screenshot) throw new Bad('Belum ada tangkapan layar.', 404);
-    return rep.type('image/jpeg').send(r.screenshot);
   });
   app.get('/api/riset/:id/sampul/:ad', async (req, rep) => {
     const { id, ad } = req.params;
@@ -160,7 +159,7 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     if (['antre', 'berjalan'].includes(r.status)) throw new Bad('Batalkan sesi ini dulu sebelum menghapus.', 409);
     // isinya dihapus; barisnya disimpan kosong supaya kuota harian tidak bisa diakali dengan menghapus
     await q('delete from ads where research_id = $1', [r.id]);
-    await q(`update research set deleted_at = now(), keyword = '', note = '', screenshot = null, summary = null where id = $1`, [r.id]); return { ok: true };
+    await q(`update research set deleted_at = now(), keyword = '', note = '', summary = null where id = $1`, [r.id]); return { ok: true };
   });
   return app;
 }

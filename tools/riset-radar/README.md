@@ -26,7 +26,7 @@ Aktif 14+ hari: 2 poin (30+ hari: 3). Video di 3+ fanpage: 2 (5+: 3). 3+ variasi
 
 ## Versi server (SaaS)
 
-Lihat `saas/`: web Node.js, PostgreSQL, dan worker Playwright yang membuka browser headless untuk tiap sesi riset. ZIP ekstensi bisa diunduh dari berandanya, dan CSV dari tombol **Unduh CSV** bisa diimpor ke sana.
+Lihat `saas/`: web Node.js, PostgreSQL, dan worker yang mengambil iklan lewat API Apify. ZIP ekstensi bisa diunduh dari berandanya, dan CSV dari tombol **Unduh CSV** bisa diimpor ke sana.
 
 ## Tes
 

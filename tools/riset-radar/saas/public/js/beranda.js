@@ -14,7 +14,7 @@ const pilihan = (judul, nama, opsi, terpilih) => h('fieldset', { className: 'pil
 function pencarian(me, signal) {
   const sisa = Math.max(0, me.paket.perHari - me.terpakai), jeda = me.diblokirSampai && new Date(me.diblokirSampai);
   // Bila riset belum bisa dimulai, alasannya menggantikan pilihan tepat di bawah kotak pencarian.
-  const tahan = jeda ? [`Riset baru bisa dimulai lagi pukul ${pukul(jeda)}.`, 'Facebook sedang membatasi server kami. Kalau tidak mau menunggu, risetlah lewat Chrome Anda sendiri.']
+  const tahan = jeda ? [`Riset baru bisa dimulai lagi pukul ${pukul(jeda)}.`, 'Layanan data iklan sedang tidak tersedia. Kalau tidak mau menunggu, risetlah lewat Chrome Anda sendiri.']
     : !sisa && ['Kuota riset hari ini sudah habis.', `Paket ${me.paket.nama} mendapat ${me.paket.perHari} riset per hari dan terisi lagi pukul 00.00 WIB. Riset lewat Chrome tidak memakai kuota.`];
   if (jeda) nanti(signal, segarkan, Math.max(1000, jeda - Date.now() + 1000));
 
@@ -40,8 +40,8 @@ function pencarian(me, signal) {
 // ---------- daftar riset ----------
 function singkat(r) {
   if (r.status === 'antre') return 'Menunggu giliran';
-  if (r.status === 'berjalan') return r.found ? `Sedang berjalan, ${angka(r.found)} dari ${angka(r.max_ads)} iklan terbaca` : 'Sedang membuka Ad Library';
-  if (r.status === 'diblokir') return 'Dibatasi Facebook, kuota tidak terpakai';
+  if (r.status === 'berjalan') return r.found ? `Sedang berjalan, ${angka(r.found)} dari ${angka(r.max_ads)} iklan terbaca` : 'Sedang menghubungi Ad Library';
+  if (r.status === 'diblokir') return 'Data iklan tidak tersedia, kuota tidak terpakai';
   if (r.status === 'gagal') return 'Berhenti di tengah jalan, kuota tidak terpakai';
   if (r.status === 'dibatalkan') return 'Dibatalkan';
   if (!r.found) return 'Tidak ada iklan yang ditemukan';
@@ -74,7 +74,7 @@ function impor() {
   for (const [ev, on] of [['dragover', true], ['dragleave', false], ['drop', false]]) tempat.addEventListener(ev, (e) => { e.preventDefault(); tempat.classList.toggle('siap', on); if (ev === 'drop' && e.dataTransfer.files.length) { berkas.files = e.dataTransfer.files; terpilih(); } });
   return h('aside', { className: 'impor', tabIndex: -1, 'aria-labelledby': 'judul-impor' },
     h('h2', { id: 'judul-impor', textContent: 'Riset lewat Chrome Anda' }),
-    h('p', { textContent: 'Pakai ekstensi saat Facebook membatasi server atau kuota habis. Hasilnya diimpor ke sini dan tidak memakai kuota.' }),
+    h('p', { textContent: 'Pakai ekstensi saat kuota habis atau layanan data iklan terganggu. Hasilnya diimpor ke sini dan tidak memakai kuota.' }),
     h('ol', { className: 'cara' },
       h('li', {}, h('a', { href: alamat.ekstensi, download: 'riset-radar.zip', textContent: 'Unduh ekstensi' }), ' lalu ekstrak. Buka chrome://extensions, nyalakan Mode developer, klik “Load unpacked”, dan pilih foldernya. Cukup sekali.'),
       h('li', { textContent: 'Cari produk di Ad Library, lalu gulir seperti biasa.' }),

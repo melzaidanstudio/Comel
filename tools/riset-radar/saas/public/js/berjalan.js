@@ -1,8 +1,8 @@
-// Tampilan selama browser di server bekerja. DOM-nya dibuat sekali lalu diperbarui, supaya fokus dan gambar tidak berkedip.
-import { alamat } from './api.js';
+// Tampilan selama riset berjalan. DOM-nya dibuat sekali lalu diperbarui, supaya fokus tidak hilang.
 import { angka, h, ikon, pukul } from './dom.js';
+import { jenis } from './hasil.js';
 
-const LANGKAH = [['antre', 'Menunggu giliran'], ['buka', 'Membuka Ad Library'], ['baca', 'Menggulir dan membaca iklan'], ['cocok', 'Mengambil sampul dan mencocokkan video']];
+const LANGKAH = [['antre', 'Menunggu giliran'], ['buka', 'Menghubungi Ad Library'], ['baca', 'Menerima iklan'], ['cocok', 'Mengambil sampul dan mencocokkan video']];
 const NS = 'http://www.w3.org/2000/svg';
 const menit = (d) => `${Math.floor(d / 60)}:${String(d % 60).padStart(2, '0')}`;
 
@@ -27,8 +27,8 @@ function radar(max) {
 export function berjalan(r, signal, batalkan) {
   const layarRadar = radar(r.max_ads), jam = h('span', { className: 'jam' }), putus = h('p', { className: 'soal', hidden: true, textContent: 'Koneksi terputus. Mencoba menyambung lagi…' });
   const langkah = LANGKAH.map(([, nama]) => h('li', {}, h('i', {}, ikon('cek')), h('div', {}, h('b', { textContent: nama }), h('span'))));
-  const gambar = h('img', { alt: 'Tangkapan layar browser di server', width: 1366, height: 900, hidden: true }), tunggu = h('p', { className: 'pudar', textContent: 'Layar browser muncul di sini begitu halamannya terbuka.' });
-  let versi = 0, mulai = 0;
+  const daftar = h('ul'), tunggu = h('p', { className: 'pudar', textContent: 'Iklan muncul di sini begitu diterima.' });
+  let mulai = 0, isi = '';
   const detak = setInterval(() => { if (mulai) jam.textContent = 'Berjalan ' + menit(Math.round((Date.now() - mulai) / 1000)); }, 1000);
   signal.addEventListener('abort', () => clearInterval(detak), { once: true });
 
@@ -36,21 +36,20 @@ export function berjalan(r, signal, batalkan) {
     h('section', { className: 'kerja' }, layarRadar.el, h('ol', { className: 'langkah' }, langkah),
       h('div', { className: 'aksi' }, h('button', { className: 'tombol', textContent: 'Batalkan riset', onclick: batalkan }), jam), putus,
       h('p', { className: 'pudar kecil', textContent: 'Halaman ini boleh ditutup. Riset tetap berjalan dan hasilnya muncul di beranda.' })),
-    h('figure', { className: 'peramban' }, h('div', { className: 'bilah', 'aria-hidden': 'true' }, h('span', { textContent: 'facebook.com/ads/library' })), h('div', { className: 'kaca' }, tunggu, gambar),
-      h('figcaption', { className: 'pudar kecil', textContent: 'Layar browser di server, diperbarui tiap beberapa detik.' })));
+    h('section', { className: 'masukan' }, h('h2', { textContent: 'Baru masuk' }), tunggu, daftar));
 
   return { el, putus: (ya) => { putus.hidden = !ya; }, perbarui(r) {
     putus.hidden = true;
     const kini = r.status === 'antre' ? 0 : Math.max(1, LANGKAH.findIndex(([k]) => k === r.langkah));
-    const rinci = [r.tunggu ? `Facebook sedang membatasi server. Mulai sendiri pukul ${pukul(r.tunggu)}.` : r.posisi > 1 ? `Nomor ${r.posisi} di antrean` : 'Sebentar lagi mulai', 'Tanpa login, di browser khusus untuk riset ini', `${angka(r.found)} dari ${angka(r.max_ads)} iklan`, 'Tahap terakhir'][kini];
+    const rinci = [r.tunggu ? `Layanan data iklan sedang tidak tersedia. Mulai sendiri pukul ${pukul(r.tunggu)}.` : r.posisi > 1 ? `Nomor ${r.posisi} di antrean` : 'Sebentar lagi mulai', 'Menunggu iklan pertama', `${angka(r.found)} dari ${angka(r.max_ads)} iklan`, 'Tahap terakhir'][kini];
     langkah.forEach((li, i) => { li.className = i < kini ? 'lewat' : i === kini ? 'kini' : ''; li.toggleAttribute('aria-current', i === kini); if (i === kini) li.setAttribute('aria-current', 'step'); li.querySelector('span').textContent = i === kini ? rinci : ''; });
     layarRadar.isi(r.found);
     layarRadar.el.classList.toggle('diam', kini === 0);
     if (r.status === 'berjalan') mulai = Date.now() - r.detik * 1000;
-    if (r.has_shot && r.versi !== versi) { // tukar gambar setelah yang baru siap, supaya tidak berkedip
-      versi = r.versi;
-      const baru = new Image(); baru.src = alamat.layar(r.id, versi);
-      baru.decode().then(() => { gambar.src = baru.src; gambar.hidden = false; tunggu.hidden = true; }, () => {});
+    const baru = r.summary?.baru || [], kunci = baru.map((a) => a.id).join();
+    if (kunci !== isi) {
+      isi = kunci; tunggu.hidden = baru.length > 0;
+      daftar.replaceChildren(...baru.map((a) => h('li', {}, h('p', {}, jenis(a), h('b', { textContent: a.nama || 'Tanpa nama' })), a.teks && h('p', { className: 'pudar', textContent: a.teks }))));
     }
     document.title = (kini === 0 ? 'Antre' : `${r.found}/${r.max_ads}`) + ` · ${r.keyword}`;
   } };

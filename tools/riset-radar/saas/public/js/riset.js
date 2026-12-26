@@ -17,7 +17,7 @@ export async function riset(me, id, signal) {
   const isi = h('div', { className: 'lebar riset' });
   let layar;
   const batalkan = coba(async () => {
-    if (!await tanya({ judul: 'Batalkan riset ini?', isi: 'Iklan yang sudah terbaca tidak disimpan, dan kuotanya tetap terpakai kalau browser sudah mulai bekerja.', ya: 'Batalkan riset', tidak: 'Lanjutkan' })) return;
+    if (!await tanya({ judul: 'Batalkan riset ini?', isi: 'Iklan yang sudah terbaca tidak disimpan, dan kuotanya tetap terpakai kalau riset sudah mulai berjalan.', ya: 'Batalkan riset', tidak: 'Lanjutkan' })) return;
     await api(`riset/${id}/batal`, {}); await muat();
   });
   const ulangi = (r) => coba(async () => { const b = await api('riset', { keyword: r.keyword, scope: r.scope, maxAds: r.max_ads }); await ke('/riset/' + b.id); });
@@ -30,26 +30,25 @@ export async function riset(me, id, signal) {
     h('a', { className: 'balik', ...tautan('/') }, ikon('kembali'), 'Semua riset'),
     h('div', { className: 'judul' }, h('div', {}, h('h1', { textContent: r.keyword }),
       h('p', { className: 'pudar', textContent: [r.source === 'impor' ? 'Impor CSV' : r.scope === 'shopee' ? 'Halaman Shopee' : 'Semua pengiklan', kapan(r.created_at), r.status === 'selesai' && r.found > 0 && `${angka(r.found)} iklan terbaca`].filter(Boolean).join(' · ') })), h('div', { className: 'aksi' }, aksi))];
-  const tombolUlang = (r, utama) => r.source === 'browser' && h('button', { className: 'tombol' + (utama ? ' utama' : ''), onclick: ulangi(r) }, ikon('ulang'), utama ? 'Coba lagi' : 'Riset ulang');
+  const tombolUlang = (r, utama) => r.source !== 'impor' && h('button', { className: 'tombol' + (utama ? ' utama' : ''), onclick: ulangi(r) }, ikon('ulang'), utama ? 'Coba lagi' : 'Riset ulang');
   const tombolHapus = (r) => h('button', { className: 'tombol polos', 'aria-label': 'Hapus riset', onclick: hapus(r) }, ikon('hapus'), h('span', { textContent: 'Hapus' }));
   const keImpor = (utama) => h('a', { className: 'tombol' + (utama ? ' utama' : ''), ...tautan('/?impor=1') }, 'Riset lewat Chrome');
-  const layarTerakhir = (r) => r.has_shot && h('details', { className: 'arti' }, h('summary', {}, 'Layar terakhir browser', ikon('bawah')), h('img', { className: 'layar', loading: 'lazy', width: 1366, height: 900, alt: 'Tangkapan layar terakhir browser di server', src: alamat.layar(id, r.versi) }));
 
   async function selesai({ riset: r, hasil: data }) {
     document.title = `${r.keyword} · Riset Radar`;
     if (r.status === 'selesai' && data.rows.length) {
       const t = hasil(r, data);
-      return isi.replaceChildren(...kepala(r, h('a', { className: 'tombol', href: alamat.csv(id), download: '' }, ikon('unduh'), 'Unduh CSV'), tombolUlang(r), tombolHapus(r)), t.ringkas, t.el, ...[r.note && h('p', { className: 'pudar kecil', textContent: 'Catatan: ' + r.note }), layarTerakhir(r)].filter(Boolean));
+      return isi.replaceChildren(...kepala(r, h('a', { className: 'tombol', href: alamat.csv(id), download: '' }, ikon('unduh'), 'Unduh CSV'), tombolUlang(r), tombolHapus(r)), t.ringkas, t.el, ...[r.note && h('p', { className: 'pudar kecil', textContent: 'Catatan: ' + r.note })].filter(Boolean));
     }
     const jeda = r.status === 'diblokir' && (await api('saya')).diblokirSampai;
     if (signal.aborted) return;
     const pesan = {
-      selesai: { judul: 'Tidak ada iklan yang ditemukan', isi: 'Coba kata kunci yang lebih umum. Kalau produk ini biasanya ramai iklan, Facebook mungkin sedang membatasi server kami. Ulangi nanti, atau pakai ekstensi di Chrome Anda.', aksi: [tombolUlang(r, true), keImpor()] },
-      diblokir: { judul: 'Facebook membatasi server kami', isi: `Kuota Anda tidak terpakai. ${jeda ? `Riset baru bisa dimulai lagi pukul ${pukul(jeda)}. Kalau tidak mau menunggu, pakai ekstensi di Chrome Anda.` : 'Jedanya sudah lewat, jadi riset ini bisa dicoba lagi.'}`, aksi: jeda ? [keImpor(true)] : [tombolUlang(r, true), keImpor()], kecil: r.note },
+      selesai: { judul: 'Tidak ada iklan yang ditemukan', isi: 'Coba kata kunci yang lebih umum. Kalau produk ini biasanya ramai iklan, ulangi nanti atau pakai ekstensi di Chrome Anda.', aksi: [tombolUlang(r, true), keImpor()] },
+      diblokir: { judul: 'Data iklan sedang tidak tersedia', isi: `Kuota Anda tidak terpakai. ${jeda ? `Riset baru bisa dimulai lagi pukul ${pukul(jeda)}. Kalau tidak mau menunggu, pakai ekstensi di Chrome Anda.` : 'Jedanya sudah lewat, jadi riset ini bisa dicoba lagi.'}`, aksi: jeda ? [keImpor(true)] : [tombolUlang(r, true), keImpor()], kecil: r.note },
       gagal: { judul: 'Riset ini berhenti di tengah jalan', isi: 'Kuota Anda tidak terpakai. Coba jalankan lagi.', aksi: [tombolUlang(r, true)], kecil: r.note },
       dibatalkan: { judul: 'Riset ini dibatalkan', isi: 'Tidak ada iklan yang disimpan.', aksi: [tombolUlang(r, true)] },
     }[r.status];
-    isi.replaceChildren(...kepala(r, tombolHapus(r)), keadaan({ ...pesan, aksi: pesan.aksi.filter(Boolean) }), ...[layarTerakhir(r)].filter(Boolean));
+    isi.replaceChildren(...kepala(r, tombolHapus(r)), keadaan({ ...pesan, aksi: pesan.aksi.filter(Boolean) }));
   }
 
   async function muat() {

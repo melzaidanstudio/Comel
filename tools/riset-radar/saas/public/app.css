@@ -212,7 +212,6 @@ button.teks-lanjut { font-size: 14px; }
 .arti > p { max-width: 68ch; margin-bottom: 14px; }
 .arti dl { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 6px 20px; margin-bottom: 14px; }
 .arti dt { font-weight: 700; }
-.layar { width: 100%; max-width: 860px; margin-bottom: 20px; border: 1px solid var(--garis); border-radius: 12px; }
 .keadaan { display: grid; gap: 12px; max-width: 640px; margin-top: 28px; padding: 28px; border: 1px solid var(--garis); border-radius: 18px; background: var(--kertas); }
 .keadaan .aksi { margin-top: 6px; }
 .temuan + p { padding-bottom: 14px; }
@@ -245,12 +244,14 @@ button.teks-lanjut { font-size: 14px; }
 .langkah .kini b { color: var(--tinta); font-weight: 700; }
 .langkah span { display: block; font-size: 14px; }
 .jam { color: var(--pudar); font-size: 14px; font-variant-numeric: tabular-nums; }
-.peramban { display: grid; gap: 10px; }
-.bilah { padding: 8px 12px; border-radius: 14px 14px 0 0; background: var(--tinta); }
-.bilah span { display: block; padding: 5px 14px; border-radius: 8px; background: #55290c; color: var(--krem); font-size: 13px; }
-.kaca { display: grid; place-items: center; margin-top: -10px; aspect-ratio: 1366 / 900; border: 2px solid var(--tinta); border-top: 0; border-radius: 0 0 14px 14px; background: var(--krem2); overflow: hidden; }
-.kaca p { max-width: 34ch; padding: 24px; text-align: center; font-size: 15px; }
-.kaca img { width: 100%; height: 100%; object-fit: cover; object-position: top; }
+.masukan { padding: 20px 24px; border-radius: 20px; background: var(--krem2); }
+.masukan h2 { font-size: 18px; }
+.masukan ul { margin: 0; padding: 0; list-style: none; }
+.masukan li { padding: 12px 0; border-top: 1px solid var(--garis); }
+.masukan li:first-child { border-top: 0; }
+.masukan li p { margin: 0; overflow-wrap: anywhere; }
+.masukan li p + p { display: -webkit-box; margin-top: 4px; font-size: 14px; overflow: hidden; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.masukan li b { margin-left: 8px; }
 
 /* ---------- masuk ---------- */
 .gerbang { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); min-height: 100dvh; }

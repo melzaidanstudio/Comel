@@ -1,4 +1,4 @@
-// Butuh Postgres: TEST_DATABASE_URL=postgres://... npm test. Ad Library diganti server tiruan lokal.
+// Butuh Postgres: TEST_DATABASE_URL=postgres://... npm test. API Apify diganti server tiruan lokal dengan bentuk data dari contoh resminya.
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
@@ -11,28 +11,51 @@ if (!/test/.test(process.env.DATABASE_URL || '')) throw new Error('TEST_DATABASE
 const { migrate, pool, q, one } = await import('../src/db.mjs');
 const { build } = await import('../src/web.mjs');
 const { claim, run } = await import('../src/worker.mjs');
-const { dhash, fetchThumb } = await import('../src/collect.mjs');
+const { dhash, fetchThumb } = await import('../src/gambar.mjs');
+const { call: panggil, merge, searchUrl, toAd } = await import('../src/apify.mjs');
 
 const ORIGIN = 'http://localhost:3000';
-let app, adlib, origin, mode = 'ok', hits = 0;
+const SHOPEE = '1542166686041969', TOKEN = 'token-rahasia-untuk-tes';
+let app, apify, base, mode = 'ok', hits = [], putaran = 0;
 const svg = (seed, size) => sharp(Buffer.from(`<svg xmlns="http://www.w3.org/2000/svg" width="640" height="640"><rect width="640" height="640" fill="#fff"/>${Array.from({ length: 24 }, (_, i) => `<rect x="${(i * 97 * seed) % 600}" y="${(i * 53 + seed * 211) % 600}" width="150" height="110" fill="hsl(${(i * 47 * seed) % 360} 80% ${20 + ((i * seed * 13) % 60)}%)"/>`).join('')}</svg>`)).resize(size, size);
 const THUMBS = { a1: await svg(1, 640).jpeg({ quality: 92 }).toBuffer(), a2: await svg(1, 360).jpeg({ quality: 45 }).toBuffer(), a3: await svg(1, 500).jpeg({ quality: 70 }).toBuffer(), b: await svg(5, 640).jpeg().toBuffer() };
 const thumb = async (u) => THUMBS[new URL(u).pathname.slice(1, -4)];
 const ago = (d) => new Date(Date.now() - d * 864e5).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'UTC' });
-const card = (n, name, slug, days, img) => `<div class="card"><div>Active</div><div><span>Library ID: ${100000000000000 + n}</span></div><div><span>Started running on ${ago(days)}</span></div><div>See ad details</div>
-<div><a href="https://www.facebook.com/${slug}/"><span>${name}</span></a><div><span>Sponsored</span></div></div><div>Tisu ${n}</div><video poster="https://video.fbcdn.net/${img}.jpg" width="100" height="100"></video><div>0:00 / 0:15</div>
-<a href="https://l.facebook.com/l.php?u=${encodeURIComponent('https://s.shopee.co.id/x' + n)}">Shop now</a></div>`;
-const PAGE = `<!doctype html><style>.card{height:420px;width:300px}</style><div><div id="g">${card(1, 'Shopee', 'racunemak', 45, 'a1')}${card(2, 'Racun Jajan', 'racunjajan', 20, 'a2')}${card(3, 'Info Diskon', 'infodiskon', 3, 'a3')}</div></div>
-<script>let n=3;document.querySelectorAll('video').forEach(v=>v.addEventListener('error',()=>v.replaceWith('Sorry, having trouble playing this video.')));document.querySelectorAll('video').forEach(v=>{v.src='/video.mp4'});function more(){if(n<7){n++;const t=document.createElement('template');t.innerHTML=${JSON.stringify(card(9, 'Toko X', 'tokoX', 1, 'b')).replaceAll('</', '<\\/')}.replaceAll('100000000000009',String(100000000000000+n)).replaceAll('tokoX','toko'+n);document.getElementById('g').append(t.content)}}</script><div role="button" onclick="more()">See more</div>`;
+const vid = (img) => ({ videoHdUrl: `https://video.xx.fbcdn.net/o1/${img}_hd.mp4`, videoSdUrl: `https://video.xx.fbcdn.net/o1/${img}_sd.mp4`, videoPreviewImageUrl: `https://scontent.xx.fbcdn.net/${img}.jpg?sig=1` });
+const page = (id, name, slug) => ({ pageId: id, pageName: name, pageProfileUri: `https://www.facebook.com/${slug}/` });
+const item = (n, p, days, img, { payer = p, snapshot = {}, ...x } = {}) => ({
+  pageID: payer.pageId, pageId: payer.pageId, pageName: payer.pageName, adArchiveID: String(100000000000000 + n), adArchiveId: String(100000000000000 + n), collationCount: null, collationId: 'k' + n,
+  startDate: Math.floor((Date.now() - days * 864e5) / 1000), endDate: Math.floor(Date.now() / 1000), isActive: true, publisherPlatform: ['FACEBOOK'], ...x,
+  snapshot: { ...p, brandedContent: null, caption: 'shopee.co.id', cards: [], images: [], videos: [vid(img)], body: { text: 'Tisu ' + n }, title: '', linkUrl: 'https://s.shopee.co.id/x' + n + '?utm=1', ...snapshot },
+});
+const EMAK = page('61550000000001', 'Racun Emak', 'racunemak');
+const ITEMS = [
+  item(1, EMAK, 45, 'a1', { payer: page(SHOPEE, 'Shopee', 'ShopeeID') }), item(2, page('2', 'Racun Jajan', 'racunjajan'), 20, 'a2'), item(3, page('3', 'Info Diskon', 'infodiskon'), 3, 'a3'),
+  ...[4, 5, 6, 7].map((n) => item(n, page(String(n), 'Toko X', 'toko' + n), 1, 'b')),
+];
+const TOLAK = { token: [401, 'user-or-token-not-found'], saldo: [402, 'not-enough-usage-to-run-paid-actor'], galat: [500, 'internal-server-error'] };
+/** Tiruan api.apify.com: run selesai pada putaran kedua, isi dataset datang bertahap. */
+function tiruan(r, s) {
+  const u = new URL(r.url, 'http://x'), kirim = (d, c = 200) => { s.statusCode = c; s.setHeader('content-type', 'application/json'); s.end(JSON.stringify(d)); };
+  let body = ''; r.on('data', (d) => { body += d; }).on('end', () => {
+    hits.push({ m: r.method, p: u.pathname, q: Object.fromEntries(u.searchParams), auth: r.headers.authorization, body: body && JSON.parse(body) });
+    if (TOLAK[mode]) return kirim({ error: { type: TOLAK[mode][1], message: 'rahasia dalam' } }, TOLAK[mode][0]);
+    const isi = mode === 'kosong' ? [] : mode === 'gagal' ? [{ url: 'x', error: 'request_failed', errorDescription: 'Status code 403' }] : ITEMS;
+    if (r.method === 'POST' && u.pathname.endsWith('/runs')) { putaran = 0; return kirim({ data: { id: 'run1', status: 'READY', defaultDatasetId: 'ds1' } }, 201); }
+    if (u.pathname.endsWith('/abort')) return kirim({ data: { id: 'run1', status: 'ABORTING' } });
+    if (u.pathname.includes('/actor-runs/')) { putaran++; return setTimeout(() => kirim({ data: { id: 'run1', status: mode === 'lama' || putaran < 2 ? 'RUNNING' : 'SUCCEEDED', defaultDatasetId: 'ds1' } }), 60); }
+    if (u.pathname.includes('/datasets/')) return kirim(isi.slice(+u.searchParams.get('offset'), putaran < 2 || mode === 'lama' ? 3 : undefined));
+    return kirim({ error: { type: 'page-not-found' } }, 404);
+  });
+}
 
 before(async () => {
   await migrate(); await q('truncate users cascade');
   app = await build({ publicUrl: ORIGIN, signup: true, loginLimit: 100, signupLimit: 100 });
-  adlib = http.createServer((r, s) => { hits++; s.setHeader('content-type', 'text/html'); if (mode === 'blokir') { s.statusCode = 403; return s.end('<title>Ad Library</title>Log in'); } if (mode === 'muat-ulang' && !/ok=1/.test(r.headers.cookie || '')) { s.statusCode = 403; return s.end('<script>document.cookie="ok=1";setTimeout(()=>location.reload(),300)</script>'); } if (mode === 'kosong') return s.end('No ads match your search criteria'); s.end(PAGE); });
-  await new Promise((ok) => adlib.listen(0, '127.0.0.1', ok));
-  origin = `http://127.0.0.1:${adlib.address().port}`;
+  apify = http.createServer(tiruan); await new Promise((ok) => apify.listen(0, '127.0.0.1', ok));
+  base = `http://127.0.0.1:${apify.address().port}`;
 });
-after(async () => { await app.close(); adlib.close(); await pool.end(); });
+after(async () => { await app.close(); apify.close(); await pool.end(); });
 
 const call = (jar, method, url, payload, headers = {}) => app.inject({ method, url, payload, headers: { origin: ORIGIN, ...(jar ? { cookie: jar } : {}), ...headers } });
 async function user(email) {
@@ -40,7 +63,7 @@ async function user(email) {
   assert.equal(r.statusCode, 200, r.body);
   return `radar=${r.cookies[0].value}`;
 }
-const work = (o = {}) => claim().then((j) => run(j, { origin, thumb, pause: 150, firstWait: 1500, ...o }));
+const work = (o = {}) => claim().then((j) => run(j, { base, token: TOKEN, thumb, wait: 0.05, retryMs: 10, ...o }));
 
 test('akun: sandi, origin, dan sesi login', async () => {
   const jar = await user('a@contoh.com');
@@ -53,17 +76,22 @@ test('akun: sandi, origin, dan sesi login', async () => {
   assert.equal((await call(jar, 'GET', '/api/saya')).statusCode, 401);
 });
 
-test('sesi riset memakai browser headless dan hasilnya terpisah antar pengguna', async () => {
+test('sesi riset mengambil iklan dari Apify dan hasilnya terpisah antar pengguna', async () => {
   const jar = await user('b@contoh.com'), lain = await user('c@contoh.com');
   const { id } = (await call(jar, 'POST', '/api/riset', { keyword: ' tisu ', maxAds: 60 })).json();
   assert.equal((await call(jar, 'GET', '/api/riset/' + id)).json().riset.posisi, 1);
-  await work();
+  hits = []; await work();
+  const [mulai] = hits, tujuan = new URL(mulai.body.startUrls[0].url);
+  assert.deepEqual([mulai.m, mulai.p, mulai.body.resultsLimit, mulai.q.maxTotalChargeUsd], ['POST', '/v2/acts/apify~facebook-ads-scraper/runs', 60, '0.360'], 'batas jumlah dan biaya ikut dikirim');
+  assert.deepEqual(['country', 'q', 'active_status'].map((k) => tujuan.searchParams.get(k)), ['ID', 'tisu', 'active']);
+  assert.ok(hits.every((h) => h.auth === 'Bearer ' + TOKEN && !JSON.stringify([h.p, h.q, h.body]).includes(TOKEN)), 'token hanya di header');
+  assert.equal(hits.filter((h) => h.m === 'POST').length, 1);
   const { riset, hasil } = (await call(jar, 'GET', '/api/riset/' + id)).json();
   assert.equal(riset.status, 'selesai', riset.note);
-  assert.ok(hasil.rows.length >= 6, 'iklan tambahan dimuat dengan menggulir: ' + hasil.rows.length);
+  assert.deepEqual([riset.found, hasil.rows.length], [7, 7]);
   assert.equal(hasil.count.BOOST, 1);
   const boost = hasil.rows.find((a) => a.label === 'BOOST');
-  assert.deepEqual([boost.slug, boost.days, boost.pages], ['racunemak', 45, 3]);
+  assert.deepEqual([boost.slug, boost.days, boost.pages, boost.caption], ['racunemak', 45, 3, 'Racun Emak']);
   assert.ok(hasil.videos.some((v) => v.pages.length === 3 && v.ids.length === 3));
   assert.ok(boost.kandidat && boost.sampul && boost.produk.startsWith('https://s.shopee.co.id/'));
   const sampul = await call(jar, 'GET', `/api/riset/${id}/sampul/${boost.id}`), ukuran = await sharp(sampul.rawPayload).metadata();
@@ -71,9 +99,7 @@ test('sesi riset memakai browser headless dan hasilnya terpisah antar pengguna',
   for (const buruk of ['1', '999999999999999', "1' or 1=1"]) assert.equal((await call(jar, 'GET', `/api/riset/${id}/sampul/${encodeURIComponent(buruk)}`)).statusCode, 404, buruk);
   const { summary } = (await call(jar, 'GET', '/api/riset')).json()[0];
   assert.deepEqual([summary.kandidat, summary.videoSama, summary.sampul.length], [hasil.rows.filter((a) => a.kandidat).length, hasil.videos.length, 3]);
-  const shot = await call(jar, 'GET', `/api/riset/${id}/layar.jpg`);
-  assert.deepEqual([...shot.rawPayload.subarray(0, 2)], [0xff, 0xd8]);
-  for (const [m, u] of [['GET', ''], ['GET', '/layar.jpg'], ['GET', '/sampul/' + boost.id], ['GET', '/unduh.csv'], ['POST', '/batal'], ['DELETE', '']]) assert.equal((await call(lain, m, `/api/riset/${id}${u}`, m === 'POST' ? {} : undefined)).statusCode, 404, m + u);
+  for (const [m, u] of [['GET', ''], ['GET', '/sampul/' + boost.id], ['GET', '/unduh.csv'], ['POST', '/batal'], ['DELETE', '']]) assert.equal((await call(lain, m, `/api/riset/${id}${u}`, m === 'POST' ? {} : undefined)).statusCode, 404, m + u);
   // CSV yang diunduh bisa diimpor lagi dengan hasil sama
   const csv = (await call(jar, 'GET', `/api/riset/${id}/unduh.csv`)).body;
   const imp = (await call(jar, 'POST', '/api/riset/impor', { keyword: 'dari csv', csv })).json();
@@ -92,51 +118,85 @@ test('kuota tahan klik bersamaan dan tidak bisa diakali dengan menghapus', async
   assert.equal((await call(jar, 'POST', '/api/riset', { keyword: 'dress' })).statusCode, 429);
 });
 
-test('batal di tengah jalan menghentikan browser', async () => {
-  const jar = await user('e@contoh.com');
+test('batas iklan harian berlaku untuk seluruh server', async () => {
+  await q(`delete from research`);
+  const kecil = await build({ publicUrl: ORIGIN, signup: true, adsPerDay: 100 }), jar = await user('k@contoh.com'), lain = await user('l@contoh.com');
+  const minta = (cookie, maxAds) => kecil.inject({ method: 'POST', url: '/api/riset', payload: { keyword: 'rak', maxAds }, headers: { origin: ORIGIN, cookie } });
+  const rs = await Promise.all([minta(jar, 60), minta(lain, 60)]);
+  assert.deepEqual(rs.map((r) => r.statusCode).sort(), [200, 503]);
+  await q(`update research set status = 'selesai', found = 30, finished_at = now()`); // yang dihitung akhirnya iklan yang benar-benar diterima
+  assert.equal((await minta(lain, 60)).statusCode, 200);
+  await kecil.close(); await q(`delete from research`);
+});
+
+test('batal di tengah jalan menghentikan run di Apify', async () => {
+  const jar = await user('e@contoh.com'); mode = 'lama'; hits = [];
   const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'rak' })).json();
-  const p = work({ pause: 1500 });
-  for (let i = 0; i < 60 && !(await one('select found from research where id = $1', [id])).found; i++) await new Promise((r) => setTimeout(r, 200));
+  const p = work();
+  for (let i = 0; i < 60 && !(await one('select found from research where id = $1', [id])).found; i++) await new Promise((r) => setTimeout(r, 50));
+  const jalan = (await call(jar, 'GET', '/api/riset/' + id)).json().riset;
+  assert.deepEqual([jalan.langkah, jalan.summary.baru.length, jalan.summary.baru[2].nama], ['baca', 3, 'Racun Emak'], 'iklan yang baru masuk terlihat selagi berjalan');
   await call(jar, 'POST', `/api/riset/${id}/batal`, {});
-  await p;
+  await p; mode = 'ok';
+  assert.equal(hits.filter((h) => h.p === '/v2/actor-runs/run1/abort').length, 1);
   assert.equal((await one('select status from research where id = $1', [id])).status, 'dibatalkan');
   assert.equal((await one('select count(*)::int n from ads where research_id = $1', [id])).n, 0);
 });
 
-test('tanpa hasil bukan berarti diblokir', async () => {
-  const jar = await user('f@contoh.com'); mode = 'kosong';
-  await q(`delete from research where source = 'browser'`); // sisa tes kuota juga berisi 0 iklan
-  const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'zzzz' })).json();
-  await work(); mode = 'ok';
-  assert.equal((await call(jar, 'GET', '/api/riset/' + id)).json().riset.status, 'selesai');
+test('lewat batas waktu: run dihentikan, iklan yang sudah diterima disimpan', async () => {
+  const jar = await user('m@contoh.com'); mode = 'lama'; hits = [];
+  const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'rak' })).json();
+  await work({ limitMs: 200 }); mode = 'ok';
+  const { riset, hasil } = (await call(jar, 'GET', '/api/riset/' + id)).json();
+  assert.deepEqual([riset.status, hasil.rows.length], ['selesai', 3]); assert.match(riset.note, /batas waktu/);
+  assert.equal(hits.filter((h) => h.p.endsWith('/abort')).length, 1);
 });
 
-test('tiga sesi kosong berturut-turut dianggap dibatasi', async () => {
-  const jar = await user('i@contoh.com'); let id; mode = 'kosong';
-  await q(`delete from research where source = 'browser'`);
-  for (let i = 0; i < 3; i++) { ({ id } = (await call(jar, 'POST', '/api/riset', { keyword: 'zz' + i })).json()); await work(); }
+test('tanpa hasil berbeda dengan gagal membaca', async () => {
+  const jar = await user('f@contoh.com');
+  for (const [m, status] of [['kosong', 'selesai'], ['gagal', 'gagal'], ['galat', 'gagal']]) {
+    mode = m; hits = []; const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'zzzz' })).json(); await work();
+    assert.equal((await call(jar, 'GET', '/api/riset/' + id)).json().riset.status, status, m);
+    if (m === 'galat') assert.equal(hits.length, 1, 'memulai run tidak diulang, supaya tidak terbayar dua kali');
+  }
   mode = 'ok';
-  assert.equal((await one('select status from research where id = $1', [id])).status, 'diblokir');
-  await q(`delete from research where source = 'browser'`); // buka jeda untuk tes berikutnya
 });
 
-test('403 pertama yang memuat ulang sendiri tetap terbaca', async () => {
-  const jar = await user('h@contoh.com'); mode = 'muat-ulang';
-  const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'tisu' })).json();
-  await work({ firstWait: 6000 }); mode = 'ok';
-  const { riset } = (await call(jar, 'GET', '/api/riset/' + id)).json();
-  assert.equal(riset.status, 'selesai', riset.note); assert.ok(riset.found >= 6);
+test('token salah atau saldo habis: riset dijeda, kuota tidak terpakai', async () => {
+  const jar = await user('g@contoh.com');
+  for (const [m, kode] of [['token', /401/], ['saldo', /402/]]) {
+    mode = m; await q(`delete from research`);
+    const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'tisu' })).json();
+    await work(); mode = 'ok';
+    const { riset } = (await call(jar, 'GET', '/api/riset/' + id)).json();
+    assert.equal(riset.status, 'diblokir'); assert.match(riset.note, kode);
+    const lagi = await call(jar, 'POST', '/api/riset', { keyword: 'tisu' });
+    assert.equal(lagi.statusCode, 503); assert.match(lagi.json().error, /WIB/);
+    assert.equal((await call(jar, 'GET', '/api/saya')).json().terpakai, 0);
+  }
+  await q(`delete from research`);
+  await assert.rejects(panggil('/v2/users/me/limits', { base, token: '' }), /APIFY_TOKEN/);
 });
 
-test('ditolak Facebook: lapor sekali, tidak mengulang, kuota tidak terpakai', async () => {
-  const jar = await user('g@contoh.com'); mode = 'blokir'; hits = 0;
-  const { id } = (await call(jar, 'POST', '/api/riset', { keyword: 'tisu' })).json();
-  await work(); mode = 'ok';
-  const { riset } = (await call(jar, 'GET', '/api/riset/' + id)).json();
-  assert.equal(riset.status, 'diblokir'); assert.match(riset.note, /403/); assert.equal(hits, 1);
-  const lagi = await call(jar, 'POST', '/api/riset', { keyword: 'tisu' });
-  assert.equal(lagi.statusCode, 503); assert.match(lagi.json().error, /WIB/);
-  assert.equal((await call(jar, 'GET', '/api/saya')).json().terpakai, 0);
+test('iklan kolaborasi dikenali di mana pun Apify menaruh halaman mitranya', () => {
+  const shopee = page(SHOPEE, 'Shopee', 'ShopeeID'), cek = (it) => { const a = toAd(it); return [a.label, a.slug, a.caption]; };
+  assert.deepEqual(cek(item(1, EMAK, 1, 'a', { payer: shopee })), ['BOOST', 'racunemak', 'Racun Emak']);
+  assert.deepEqual(cek(item(1, shopee, 1, 'a', { snapshot: { brandedContent: { pageName: 'Racun Emak', pageProfileUri: 'https://www.facebook.com/racunemak' } } })), ['BOOST', 'racunemak', 'Racun Emak']);
+  assert.deepEqual(cek(item(1, page('61550000000001', 'Shopee', 'racunemak'), 1, 'a', { payer: shopee })), ['BOOST', 'racunemak', ''], 'nama Shopee, tautan ke fanpage mitra');
+  assert.deepEqual(cek(item(1, shopee, 1, 'a')), ['SHOPEE', 'shopeeid', '']);
+  assert.equal(cek(item(1, page('9', 'Shopee Racun Murah', 'shopeeracunmurah'), 1, 'a'))[0], 'MANDIRI');
+  assert.equal(cek(item(1, page('9', 'Toko', 'toko'), 1, 'a', { snapshot: { linkUrl: 'https://tokosaya.com/x' } }))[0], 'LAIN');
+});
+
+test('data Apify yang bolong tidak merusak hasil', () => {
+  for (const x of [null, {}, { adArchiveID: 'abc' }, { error: 'x' }]) assert.equal(toAd(x), null);
+  const a = toAd({ adArchiveID: 100000000000001, snapshot: null });
+  assert.deepEqual([a.type, a.start, a.variants, a.thumb, a.target], ['gambar', null, 1, '', '']);
+  const katalog = toAd(item(1, EMAK, 1, 'a', { snapshot: { videos: [], body: { text: '{{product.brand}}' }, linkUrl: null, cards: [{ ...vid('kartu'), body: 'Teks kartu', linkUrl: 'https://s.shopee.co.id/k' }] } }));
+  assert.deepEqual([katalog.type, katalog.text, katalog.target, katalog.file], ['video', 'Teks kartu', 'https://s.shopee.co.id/k', 'kartu_sd.mp4']);
+  const sama = merge([toAd(item(1, EMAK, 9, 'a', { collationId: 'x', collationCount: 4 })), toAd(item(2, EMAK, 12, 'a', { collationId: 'x' })), toAd(item(3, page('3', 'Lain', 'lain'), 1, 'a', { collationId: 'x' }))]);
+  assert.deepEqual(sama.map((b) => [b.id.slice(-1), b.variants]), [['2', 4], ['3', 1]], 'tanggal tayang tertua yang dipakai, fanpage lain tidak ikut tergabung');
+  assert.equal(new URL(searchUrl({ keyword: 'a', scope: 'shopee' })).searchParams.get('view_all_page_id'), SHOPEE);
 });
 
 test('sidik jari dan batas alamat thumbnail', async () => {
@@ -164,7 +224,7 @@ test('berkas statis: tipe, cache, dan ZIP ekstensi', async () => {
 });
 
 test('antarmuka di layar HP: daftar, riset, baca hasil, hapus', async () => {
-  await q(`delete from research where source = 'browser'`);
+  await q(`delete from research`);
   const base = await app.listen({ host: '127.0.0.1', port: 0 }), browser = await chromium.launch(), galat = [];
   try {
     const p = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
@@ -179,11 +239,11 @@ test('antarmuka di layar HP: daftar, riset, baca hasil, hapus', async () => {
     await p.getByText('Belum ada riset.').waitFor(); await pas('beranda');
     await p.getByLabel('Produk apa yang mau diriset?').fill('tisu'); await p.keyboard.press('Enter');
     await p.getByText('Sebentar lagi mulai').waitFor(); await pas('antre');
-    const kerja = work({ pause: 700 });
-    await p.waitForFunction(() => +document.querySelector('.radar strong')?.textContent > 0); await pas('berjalan');
+    const kerja = work({ wait: 0.7, thumb: async (u) => { await new Promise((r) => setTimeout(r, 1500)); return thumb(u); } });
+    await p.waitForFunction(() => +document.querySelector('.radar strong')?.textContent > 0); await p.getByText('Baru masuk').waitFor(); await p.locator('.masukan li').first().waitFor(); await pas('berjalan');
     await p.locator('.iklan').first().waitFor(); await kerja; await pas('hasil');
     await p.waitForFunction(() => document.querySelector('.sampul img')?.naturalWidth > 0);
-    assert.match(await p.locator('.iklan').first().innerText(), /Boost Shopee[\s\S]*racunemak[\s\S]*Skor 6\/8[\s\S]*45 hari/);
+    assert.match(await p.locator('.iklan').first().innerText(), /Boost Shopee[\s\S]*Racun Emak[\s\S]*Skor 6\/8[\s\S]*45 hari/);
     await p.getByRole('link', { name: 'Video sama' }).click(); await p.reload(); await p.locator('.grup').first().waitFor();
     assert.deepEqual(await p.locator('.grup').evaluateAll((g) => g.map((x) => x.querySelectorAll('tbody tr').length)), [4, 3], 'pilihan tampilan bertahan setelah dimuat ulang'); await pas('video');
     await p.getByRole('button', { name: 'Hapus riset' }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Hapus riset' }).click();

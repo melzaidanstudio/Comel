@@ -20,7 +20,7 @@ const LANGKAH = 30;
 const nama = (a) => (a.label === 'BOOST' ? a.caption || 'Fanpage ' + a.slug : a.name || a.slug || 'Tanpa nama');
 const diAdLibrary = (a) => 'https://www.facebook.com/ads/library/?id=' + encodeURIComponent(a.id);
 const luar = (href, props, ...isi) => h('a', { href, target: '_blank', rel: 'noopener noreferrer', ...props }, ...isi);
-const jenis = (a) => h('span', { className: 'jenis ' + a.label, textContent: JENIS[a.label][0] });
+export const jenis = (a) => h('span', { className: 'jenis ' + a.label, textContent: JENIS[a.label][0] });
 const batang = (hari, maks, henti) => h('span', { className: 'batang' + (henti ? ' henti' : ''), 'aria-hidden': 'true', var: { '--isi': `${hari == null ? 0 : Math.max(1.5, (hari / maks) * 100)}%` } });
 const lamanya = (a) => (a.days == null ? 'Tanpa tanggal' : a.days === 0 ? 'Baru hari ini' : `${angka(a.days)} hari`);
 

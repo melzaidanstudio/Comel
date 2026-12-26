@@ -22,12 +22,11 @@ create table if not exists research (
   user_id uuid not null references users on delete cascade,
   keyword text not null,
   scope text not null default 'semua' check (scope in ('semua','shopee')),
-  source text not null default 'browser' check (source in ('browser','impor')),
+  source text not null default 'apify',
   max_ads int not null,
   status text not null default 'antre' check (status in ('antre','berjalan','selesai','diblokir','gagal','dibatalkan')),
   found int not null default 0,
   note text not null default '',
-  screenshot bytea,
   created_at timestamptz not null default now(),
   started_at timestamptz,
   heartbeat_at timestamptz,
@@ -44,7 +43,12 @@ create table if not exists ads (
 );
 -- tambahan untuk database yang sudah berjalan
 alter table ads add column if not exists cover bytea;
-alter table research add column if not exists summary jsonb;`;
+alter table research add column if not exists summary jsonb;
+-- 'browser' = riset lama dari masa server masih membuka Ad Library sendiri
+alter table research drop constraint if exists research_source_check;
+alter table research add constraint research_source_check check (source in ('apify','browser','impor'));
+alter table research alter column source set default 'apify';
+alter table research drop column if exists screenshot;`;
 
 export async function migrate() {
   const c = await pool.connect();
@@ -65,9 +69,9 @@ export async function saveAds(researchId, ads, covers = new Map()) {
     [researchId, JSON.stringify(ads).replaceAll('\\u0000', ''), [...covers.keys()], [...covers.values()]]);
 }
 
-export const COOLDOWN_MIN = 60;
-/** Setelah Facebook menolak server, browser berhenti mencoba selama COOLDOWN_MIN. */
+export const COOLDOWN_MIN = 10;
+/** Setelah Apify menolak akun ini, antrean berhenti selama COOLDOWN_MIN. */
 export async function blockedUntil() {
-  const r = await one(`select max(finished_at) + make_interval(mins => $1) as t from research where status = 'diblokir' and source = 'browser'`, [COOLDOWN_MIN]);
+  const r = await one(`select max(finished_at) + make_interval(mins => $1) as t from research where status = 'diblokir' and source = 'apify'`, [COOLDOWN_MIN]);
   return r.t && r.t > new Date() ? r.t : null;
 }

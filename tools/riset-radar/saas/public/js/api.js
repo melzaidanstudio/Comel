@@ -10,7 +10,6 @@ export async function api(path, body, method) {
 }
 export const alamat = {
   sampul: (riset, iklan) => `/api/riset/${riset}/sampul/${iklan}`,
-  layar: (riset, versi) => `/api/riset/${riset}/layar.jpg?v=${versi}`,
   csv: (riset) => `/api/riset/${riset}/unduh.csv`,
   ekstensi: '/ekstensi/riset-radar.zip',
 };

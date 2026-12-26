@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Pasang / perbarui Riset Radar SaaS di VPS Ubuntu/Debian yang memakai nginx. Jalankan sebagai root:
 #   DOMAIN=radar.domainanda.com bash tools/riset-radar/saas/deploy.sh
+# Token Apify ditanyakan sekali, lalu disimpan di .env.
 # A record domain harus sudah mengarah ke IP VPS. Aplikasi lain (mis. Comel) tidak disentuh.
 set -euo pipefail
 die() { printf '\n✗ %s\n' "$*" >&2; exit 1; }
@@ -23,12 +24,24 @@ put DOMAIN "$HOST"; put PUBLIC_URL "https://$HOST"
 if [ -n "${ALLOW_SIGNUP:-}" ]; then put ALLOW_SIGNUP "$ALLOW_SIGNUP"; fi
 if [ -z "$(get WEB_PORT)" ]; then P=3200; while used "$P"; do P=$((P + 1)); done; put WEB_PORT "$P"; fi
 PORT=$(get WEB_PORT)
-unset DOMAIN
+if [ -z "$(get APIFY_TOKEN)" ]; then
+  [ -t 0 ] || die "Isi APIFY_TOKEN di $PWD/.env, lalu jalankan ulang"
+  echo "Salin token dari https://console.apify.com/settings/integrations"
+  read -rsp "Token Apify (tidak terlihat saat ditempel): " T; echo
+  T=$(printf %s "$T" | tr -d '[:space:]')
+  [[ "$T" =~ ^[A-Za-z0-9_-]{20,}$ ]] || die "Token itu tidak terbaca. Jalankan ulang dan tempel lagi."
+  put APIFY_TOKEN "$T"
+fi
+# nilai di .env yang dipakai, bukan sisa variabel di terminal
+unset DOMAIN APIFY_TOKEN MAX_ADS_PER_DAY
 
 say "Build dan jalankan (pertama kali beberapa menit)"
 docker compose up -d --build --remove-orphans
 for _ in $(seq 1 60); do curl -fsS -o /dev/null "http://127.0.0.1:$PORT/sehat" 2>/dev/null && break; sleep 2; done
 curl -fsS -o /dev/null "http://127.0.0.1:$PORT/sehat" || die "Belum menjawab. Cek: docker compose logs --tail 100 web"
+if ! docker compose exec -T worker node src/admin.mjs apify; then
+  echo "⚠ Riset belum bisa jalan. Kalau tokennya salah, kosongkan APIFY_TOKEN di $PWD/.env lalu jalankan ulang skrip ini."
+fi
 
 if ! ss -ltnpH '( sport = :80 or sport = :443 )' | grep -q '"nginx"'; then
   say "Aplikasi jalan di 127.0.0.1:$PORT, tetapi port 80/443 tidak dipegang nginx."
