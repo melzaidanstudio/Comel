@@ -27,8 +27,8 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
       'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store',
     });
-    // CSRF: semua perubahan harus datang dari situs ini
-    if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin) throw new Bad('Permintaan ditolak: asal tidak cocok.', 403);
+    // CSRF: semua perubahan harus datang dari situs ini (Sec-Fetch-Site diisi browser, tidak bisa dipalsukan halaman lain)
+    if (req.method !== 'GET' && req.method !== 'HEAD' && req.headers.origin !== origin && req.headers['sec-fetch-site'] !== 'same-origin') throw new Bad('Permintaan ditolak: asal tidak cocok.', 403);
     if (req.url.startsWith('/api/') && !/^\/api\/(masuk|daftar|info)$/.test(req.routeOptions?.url || '')) {
       req.user = await userOf(req.cookies[NAME]);
       if (!req.user) throw new Bad('Sesi login habis. Masuk lagi.', 401);

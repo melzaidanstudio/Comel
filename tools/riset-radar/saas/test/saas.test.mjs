@@ -47,7 +47,7 @@ test('akun: sandi, origin, dan sesi login', async () => {
   assert.equal((await call(null, 'POST', '/api/masuk', { email: 'a@contoh.com', password: 'salah' })).statusCode, 401);
   assert.equal((await call(null, 'POST', '/api/masuk', { email: 'a@contoh.com', password: 'sandi-panjang-1' })).statusCode, 200);
   assert.equal((await call(null, 'GET', '/api/riset')).statusCode, 401);
-  assert.equal((await call(jar, 'POST', '/api/riset', { keyword: 'tisu' }, { origin: 'https://jahat.com' })).statusCode, 403);
+  assert.equal((await call(jar, 'POST', '/api/riset', { keyword: 'tisu' }, { origin: 'https://jahat.com', 'sec-fetch-site': 'cross-site' })).statusCode, 403);
   await call(jar, 'POST', '/api/keluar', {});
   assert.equal((await call(jar, 'GET', '/api/saya')).statusCode, 401);
 });
