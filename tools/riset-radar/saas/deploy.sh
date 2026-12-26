@@ -20,6 +20,7 @@ chmod 600 .env
 HOST=${DOMAIN:-$(get DOMAIN)}
 [[ "$HOST" =~ ^[A-Za-z0-9]([A-Za-z0-9.-]*[A-Za-z0-9])?\.[A-Za-z]{2,}$ ]] || die "Isi domain: DOMAIN=radar.domainanda.com bash $0"
 put DOMAIN "$HOST"; put PUBLIC_URL "https://$HOST"
+if [ -n "${ALLOW_SIGNUP:-}" ]; then put ALLOW_SIGNUP "$ALLOW_SIGNUP"; fi
 if [ -z "$(get WEB_PORT)" ]; then P=3200; while used "$P"; do P=$((P + 1)); done; put WEB_PORT "$P"; fi
 PORT=$(get WEB_PORT)
 unset DOMAIN
