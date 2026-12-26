@@ -27,6 +27,10 @@
     return Math.max(0, Math.floor(((end ?? now) - start) / DAY));
   }
 
+  /** Link pendek yang dibuat lewat program affiliate Shopee. */
+  function affiliateHost(host) {
+    return /^(s\.shopee\.co\.id|id\.shp\.ee|shope\.ee)$/i.test(host || '');
+  }
   function shopeeHost(host) {
     return /^(s\.shopee\.co\.id|shopee\.co\.id|id\.shp\.ee|shope\.ee)$/i.test(host || '');
   }
@@ -53,7 +57,8 @@
   /**
    * BOOST   : pengiklan Shopee, kepala kartu mengarah ke fanpage lain
    * SHOPEE  : iklan Shopee sendiri
-   * MANDIRI : dipasang fanpage itu sendiri, link ke Shopee
+   * MANDIRI : dipasang fanpage itu sendiri dengan link affiliate (s.shopee.co.id)
+   * TOKO    : dipasang sendiri, link langsung ke shopee.co.id (biasanya toko atau brand)
    * LAIN    : bukan iklan Shopee
    */
   function classify({ name, slug, linkHost, viewPageId }) {
@@ -61,8 +66,9 @@
     const ownSlug = s === SHOPEE_SLUG || s === SHOPEE_PAGE_ID;
     const byShopee = ownSlug || viewPageId === SHOPEE_PAGE_ID || /^shopee( indonesia)?$/i.test(String(name || '').trim());
     if (byShopee) return s && !ownSlug ? 'BOOST' : 'SHOPEE';
-    return shopeeHost(linkHost) ? 'MANDIRI' : 'LAIN';
+    return affiliateHost(linkHost) ? 'MANDIRI' : shopeeHost(linkHost) ? 'TOKO' : 'LAIN';
   }
+  const isAffiliate = (ad) => ad.label === 'BOOST' || ad.label === 'MANDIRI';
 
   function hamming(a, b) {
     if (!a || !b || a.length !== b.length) return 64;
@@ -114,7 +120,7 @@
     return '"' + s.replace(/"/g, '""') + '"';
   }
 
-  const api = { SHOPEE_PAGE_ID, parseDates, daysRunning, shopeeHost, unwrap, hostOf, pageSlug, classify, hamming, sameVideo, groupVideos, score, csvCell };
+  const api = { SHOPEE_PAGE_ID, parseDates, daysRunning, affiliateHost, shopeeHost, isAffiliate, unwrap, hostOf, pageSlug, classify, hamming, sameVideo, groupVideos, score, csvCell };
   root.RadarCore = api;
   if (typeof module !== 'undefined') module.exports = api;
 })(globalThis);

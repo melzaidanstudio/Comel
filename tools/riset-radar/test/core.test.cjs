@@ -20,6 +20,7 @@ test('boost vs mandiri', () => {
   assert.equal(v({ name: 'Shopee', slug: 'ShopeeID' }), 'SHOPEE');
   assert.equal(v({ name: 'Racun Emak', slug: 'racunemak' }), 'MANDIRI');
   assert.equal(v({ name: 'PROMO Shopee', slug: 'promoshopee' }), 'MANDIRI'); // nama mirip, bukan Shopee
+  assert.equal(v({ name: 'Pigeon', slug: 'pigeon', linkHost: 'shopee.co.id' }), 'TOKO');
   assert.equal(v({ name: 'Toko A', slug: 'tokoa', linkHost: 'wa.me' }), 'LAIN');
   assert.equal(v({ name: 'Toko A', slug: 'tokoa', linkHost: 's.shopee.co.id.jahat.com' }), 'LAIN');
 });

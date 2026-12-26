@@ -4,59 +4,7 @@
   const ads = new Map();
   let tab = 'kandidat', label = 'SEMUA', open = true;
 
-  // ---------- baca kartu ----------
-  const ID_RE = /^[^\d\n]{2,30}:\s*(\d{12,20})$/;
-  const SPONSORED = /^(Sponsored|Bersponsor|Disponsori)$/i;
-
-  function idNodes() {
-    return [...document.querySelectorAll('span')].filter((s) => !s.querySelector('span') && ID_RE.test(s.textContent.trim()));
-  }
-  /** Leluhur terbesar yang masih memuat satu ID iklan saja. */
-  function cardOf(node, all) {
-    let c = node;
-    for (let i = 0; i < 16; i++) {
-      const p = c.parentElement;
-      if (!p || p === document.body || all.some((n) => n !== node && p.contains(n))) break;
-      c = p;
-      if (all.length === 1 && c.innerText.split('\n').some((l) => SPONSORED.test(l.trim())) && c.querySelector('a[href*="l.facebook.com"],video')) break;
-    }
-    return c;
-  }
-  function readCard(node, all, viewPageId) {
-    const card = cardOf(node, all);
-    const lines = card.innerText.split('\n').map((l) => l.trim()).filter(Boolean);
-    const sp = lines.findIndex((l) => SPONSORED.test(l));
-    if (sp < 0) return null; // kartu belum selesai dimuat
-    const id = node.textContent.trim().match(ID_RE)[1];
-    const links = [...card.querySelectorAll('a[href]')];
-    const slug = links.map((a) => C.pageSlug(a.href)).find(Boolean) || '';
-    const dest = links.map((a) => C.unwrap(a.href)).filter((h) => h && !/(^|\.)facebook\.com$/.test(C.hostOf(h)));
-    const target = dest.find((h) => C.shopeeHost(C.hostOf(h))) || dest[0] || '';
-    const dates = C.parseDates(lines.slice(0, sp).join('\n'));
-    const video = card.querySelector('video');
-    const imgs = [...card.querySelectorAll('img')].filter((i) => (i.naturalWidth || i.width) >= 150);
-    const clock = card.innerText.match(/\d+:\d{2}\s*\/\s*(\d+):(\d{2})/);
-    let duration = video && Number.isFinite(video.duration) ? Math.round(video.duration) : 0;
-    if (!duration && clock) duration = +clock[1] * 60 + +clock[2];
-    const variants = (card.innerText.match(/(\d+) (?:ads? use|iklan (?:menggunakan|memakai))/i) || [])[1];
-    const name = lines[sp - 1] || '';
-    const src = video ? (video.currentSrc || video.src || video.querySelector('source')?.src || '') : '';
-    const head = lines.slice(0, sp).join('\n');
-    return {
-      card,
-      ad: {
-        id, name, slug, target: target.split('?')[0].slice(0, 200),
-        label: C.classify({ name, slug, linkHost: C.hostOf(target), viewPageId }),
-        start: dates[0] ?? null, end: dates[1] ?? null,
-        active: !/\b(Inactive|Tidak aktif|Nonaktif)\b/i.test(head),
-        type: video ? 'video' : 'gambar',
-        file: /^https:/.test(src) ? new URL(src).pathname.split('/').pop() : '',
-        duration, variants: variants ? +variants : 1,
-        text: lines.slice(sp + 1, sp + 5).join(' ').slice(0, 220),
-        thumb: (video && video.poster) || imgs[0]?.src || '',
-      },
-    };
-  }
+  const { idNodes, readCard } = globalThis.RadarReader;
 
   // ---------- sidik jari thumbnail ----------
   const queue = []; let busy = 0;
@@ -117,7 +65,7 @@
     .r{padding:9px 0;border-bottom:1px solid #e3eeec} .t{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
     .n{font-weight:600;overflow-wrap:anywhere} .m{color:#4f6e6e;font-size:12px;overflow-wrap:anywhere}
     .l{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;letter-spacing:.03em}
-    .BOOST{background:#ffb627}.MANDIRI{background:#0b7f7f;color:#fff}.SHOPEE{background:#e3f0ee}.LAIN{background:#eee}
+    .BOOST{background:#ffb627}.MANDIRI{background:#0b7f7f;color:#fff}.SHOPEE,.TOKO{background:#e3f0ee}.LAIN{background:#eee}
     a{color:#0b7f7f} .min .bar,.min .list{display:none}`;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const tanggal = (t) => (t == null ? 'tanggal tidak terbaca' : new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
@@ -132,15 +80,15 @@
   function adRow(a, pages, why) {
     const d = hari(a);
     return el('div', { className: 'r' },
-      el('div', { className: 't' }, el('span', { className: 'l ' + a.label, textContent: a.label }), el('span', { className: 'n', textContent: a.label === 'BOOST' ? a.slug : a.name || a.slug })),
+      el('div', { className: 't' }, el('span', { className: 'l ' + a.label, textContent: a.label }), el('span', { className: 'n', textContent: a.label === 'BOOST' ? (a.caption ? `${a.caption} (${a.slug})` : a.slug) : a.name || a.slug })),
       el('div', { className: 'm', textContent: [d == null ? 'lama tayang ?' : `${d} hari`, a.active ? 'aktif' : 'berhenti', 'mulai ' + tanggal(a.start), pages > 1 ? `video di ${pages} fanpage` : '', a.variants > 1 ? `${a.variants} variasi` : ''].filter(Boolean).join(' · ') }),
       why?.length ? el('div', { className: 'm', textContent: 'Alasan: ' + why.join(', ') }) : '',
       el('div', { textContent: a.text.slice(0, 110) }),
       el('a', { href: adUrl(a.id), target: '_blank', rel: 'noopener', textContent: 'Buka iklan' }));
   }
   function exportCsv(list, pages) {
-    const rows = [['id', 'label', 'fanpage', 'slug_mitra', 'hari_tayang', 'mulai', 'aktif', 'jumlah_fanpage_video', 'variasi', 'durasi_dtk', 'link_produk', 'teks', 'link_iklan']];
-    for (const a of list) rows.push([a.id, a.label, a.name, a.slug, hari(a), a.start == null ? '' : new Date(a.start).toISOString().slice(0, 10), a.active ? 'ya' : 'tidak', pages.get(a.id) || 1, a.variants, a.duration || '', a.target, a.text, adUrl(a.id)]);
+    const rows = [['id', 'label', 'fanpage', 'slug_mitra', 'hari_tayang', 'mulai', 'aktif', 'jumlah_fanpage_video', 'variasi', 'durasi_dtk', 'link_produk', 'teks', 'link_iklan', 'tipe', 'file_video', 'sidik', 'judul_link']];
+    for (const a of list) rows.push([a.id, a.label, a.name, a.slug, hari(a), a.start == null ? '' : new Date(a.start).toISOString().slice(0, 10), a.active ? 'ya' : 'tidak', pages.get(a.id) || 1, a.variants, a.duration || '', a.target, a.text, adUrl(a.id), a.type, a.file, a.hash || '', a.caption]);
     const url = URL.createObjectURL(new Blob(['\ufeff' + rows.map((r) => r.map(C.csvCell).join(',')).join('\r\n')], { type: 'text/csv' }));
     el('a', { href: url, download: `riset-radar-${new Date().toISOString().slice(0, 10)}.csv` }).click();
     setTimeout(() => URL.revokeObjectURL(url), 5000);
@@ -168,7 +116,7 @@
     } else if (tab === 'lama') {
       for (const a of list.filter((a) => a.active).sort((a, b) => (hari(b) ?? -1) - (hari(a) ?? -1)).slice(0, 150)) body.append(adRow(a, pages.get(a.id) || 1));
     } else {
-      const s = list.map((a) => ({ a, ...C.score(a, pages.get(a.id) || 1, Date.now()) })).filter((x) => x.pts >= 2).sort((x, y) => y.pts - x.pts || (hari(y.a) ?? 0) - (hari(x.a) ?? 0));
+      const s = list.filter((a) => label !== 'SEMUA' || C.isAffiliate(a)).map((a) => ({ a, ...C.score(a, pages.get(a.id) || 1, Date.now()) })).filter((x) => x.pts >= 2).sort((x, y) => y.pts - x.pts || (hari(y.a) ?? 0) - (hari(x.a) ?? 0));
       if (!s.length) kosong('Belum ada kandidat. Syaratnya aktif 14 hari atau lebih, atau videonya dipakai 3 fanpage atau lebih.');
       for (const x of s.slice(0, 50)) body.append(adRow(x.a, pages.get(x.a.id) || 1, x.why));
     }
@@ -180,6 +128,7 @@
         btn('Semua', label === 'SEMUA', () => { label = 'SEMUA'; }),
         btn(`Boost ${count('BOOST')}`, label === 'BOOST', () => { label = 'BOOST'; }),
         btn(`Mandiri ${count('MANDIRI')}`, label === 'MANDIRI', () => { label = 'MANDIRI'; }),
+        btn(`Toko ${count('TOKO')}`, label === 'TOKO', () => { label = 'TOKO'; }),
         btn(`Shopee ${count('SHOPEE')}`, label === 'SHOPEE', () => { label = 'SHOPEE'; }),
         el('button', { type: 'button', textContent: 'Unduh CSV', onclick: () => exportCsv(list, pages) }),
         btn('Kosongkan', false, () => { ads.clear(); cards.clear(); document.querySelectorAll('[data-radar]').forEach((n) => delete n.dataset.radar); chrome.storage.local.remove(KEY); })),

@@ -1,0 +1,27 @@
+:root{--bg:#f3f8f7;--card:#fff;--ink:#063b3f;--muted:#4c6b6b;--line:#d5e5e2;--teal:#0b7a7a;--amber:#ffb627;--red:#b3312c;--soft:#e4f1ef}
+*{box-sizing:border-box}
+[hidden]{display:none!important}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
+h1{font-size:24px;line-height:1.2;margin:0;text-wrap:balance;overflow-wrap:anywhere}h2{font-size:17px;margin:0}p{margin:0}a{color:var(--teal)}
+.pad{padding:24px 16px}.muted{color:var(--muted)}.small{font-size:13px}.error{color:var(--red);font-weight:600}
+.top{background:var(--ink);color:#fff}.top>div,main{max-width:1080px;margin:0 auto;padding:12px 16px}
+.top>div{display:flex;flex-wrap:wrap;gap:8px 16px;align-items:center}.top img{width:30px;height:30px}.top a{color:#fff;text-decoration:none;font-weight:700;display:flex;gap:10px;align-items:center;margin-right:auto}
+.top .btn{background:transparent;color:#fff;border-color:#4b7a7c}
+main{display:flex;flex-direction:column;gap:20px;padding-block:24px 64px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:12px;padding:18px}
+.stack{display:flex;flex-direction:column;gap:14px}.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}.grow{flex:1 1 240px;min-width:0}
+.two{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:16px;align-items:start}@media(max-width:800px){.two{grid-template-columns:minmax(0,1fr)}}
+label{display:flex;flex-direction:column;gap:5px;font-weight:600;font-size:14px}
+input,select{font:inherit;padding:10px 12px;border:1px solid #a9c4c0;border-radius:8px;background:#fff;color:var(--ink);width:100%;min-width:0}
+.btn{font:inherit;font-weight:600;padding:9px 14px;border-radius:8px;border:1px solid #a9c4c0;background:#fff;color:var(--ink);cursor:pointer;text-decoration:none;display:inline-block}
+.btn.main{background:var(--teal);border-color:var(--teal);color:#fff}.btn.on{background:var(--ink);border-color:var(--ink);color:#fff}.btn:disabled{opacity:.55;cursor:default}
+.btn.link{border:0;background:none;color:var(--teal);padding:4px 0;text-decoration:underline}
+:focus-visible{outline:3px solid var(--amber);outline-offset:2px}
+.auth{max-width:400px;margin:8vh auto;padding:0 16px}
+.list{list-style:none;margin:0;padding:0}.list>li{border-top:1px solid var(--line);padding:12px 0}.list>li:first-child{border-top:0}
+.sess{display:flex;flex-wrap:wrap;gap:4px 12px;align-items:center;color:inherit;text-decoration:none}.sess b{flex:1 1 200px;min-width:0;overflow-wrap:anywhere}.sess:hover b{text-decoration:underline}
+.tag{font-size:11.5px;font-weight:700;letter-spacing:.02em;padding:2px 8px;border-radius:5px;background:var(--soft);white-space:nowrap}
+.tag.BOOST{background:var(--amber)}.tag.MANDIRI{background:var(--teal);color:#fff}.tag.selesai{background:#cfeede}.tag.berjalan{background:#ffe6b0}.tag.diblokir,.tag.gagal{background:#f8d9d6;color:#7c1f1a}
+.ad{display:flex;flex-direction:column;gap:3px}.ad p{overflow-wrap:anywhere}.name{font-weight:700;overflow-wrap:anywhere}
+.shot{width:100%;height:auto;display:block;border:1px solid var(--line);border-radius:8px;background:#e8eeee}
+.box{background:#fff4db;border:1px solid #f0d28c;border-radius:10px;padding:12px 14px}

@@ -1,0 +1,20 @@
+{
+  "name": "riset-radar-saas",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "web": "node src/web.mjs",
+    "worker": "node src/worker.mjs",
+    "admin": "node src/admin.mjs",
+    "test": "node --test --test-force-exit --test-timeout=60000 test/*.test.mjs"
+  },
+  "dependencies": {
+    "@fastify/cookie": "11.1.6",
+    "fastify": "5.12.10",
+    "pg": "8.23.1",
+    "playwright": "1.63.0",
+    "sharp": "0.35.6"
+  }
+}
