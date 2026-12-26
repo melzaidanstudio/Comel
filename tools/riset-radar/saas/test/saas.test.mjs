@@ -2,6 +2,7 @@
 import test, { after, before } from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
+import { chromium } from 'playwright';
 import sharp from 'sharp';
 
 process.env.NODE_ENV = 'test';
@@ -64,9 +65,15 @@ test('sesi riset memakai browser headless dan hasilnya terpisah antar pengguna',
   const boost = hasil.rows.find((a) => a.label === 'BOOST');
   assert.deepEqual([boost.slug, boost.days, boost.pages], ['racunemak', 45, 3]);
   assert.ok(hasil.videos.some((v) => v.pages.length === 3 && v.ids.length === 3));
+  assert.ok(boost.kandidat && boost.sampul && boost.produk.startsWith('https://s.shopee.co.id/'));
+  const sampul = await call(jar, 'GET', `/api/riset/${id}/sampul/${boost.id}`), ukuran = await sharp(sampul.rawPayload).metadata();
+  assert.ok(ukuran.format === 'jpeg' && ukuran.width <= 270 && ukuran.height <= 360 && /private/.test(sampul.headers['cache-control']));
+  for (const buruk of ['1', '999999999999999', "1' or 1=1"]) assert.equal((await call(jar, 'GET', `/api/riset/${id}/sampul/${encodeURIComponent(buruk)}`)).statusCode, 404, buruk);
+  const { summary } = (await call(jar, 'GET', '/api/riset')).json()[0];
+  assert.deepEqual([summary.kandidat, summary.videoSama, summary.sampul.length], [hasil.rows.filter((a) => a.kandidat).length, hasil.videos.length, 3]);
   const shot = await call(jar, 'GET', `/api/riset/${id}/layar.jpg`);
   assert.deepEqual([...shot.rawPayload.subarray(0, 2)], [0xff, 0xd8]);
-  for (const [m, u] of [['GET', ''], ['GET', '/layar.jpg'], ['GET', '/unduh.csv'], ['POST', '/batal'], ['DELETE', '']]) assert.equal((await call(lain, m, `/api/riset/${id}${u}`, m === 'POST' ? {} : undefined)).statusCode, 404, m + u);
+  for (const [m, u] of [['GET', ''], ['GET', '/layar.jpg'], ['GET', '/sampul/' + boost.id], ['GET', '/unduh.csv'], ['POST', '/batal'], ['DELETE', '']]) assert.equal((await call(lain, m, `/api/riset/${id}${u}`, m === 'POST' ? {} : undefined)).statusCode, 404, m + u);
   // CSV yang diunduh bisa diimpor lagi dengan hasil sama
   const csv = (await call(jar, 'GET', `/api/riset/${id}/unduh.csv`)).body;
   const imp = (await call(jar, 'POST', '/api/riset/impor', { keyword: 'dari csv', csv })).json();
@@ -135,4 +142,52 @@ test('ditolak Facebook: lapor sekali, tidak mengulang, kuota tidak terpakai', as
 test('sidik jari dan batas alamat thumbnail', async () => {
   assert.equal(await dhash(await sharp({ create: { width: 50, height: 50, channels: 3, background: '#000' } }).png().toBuffer()), '');
   for (const u of ['http://video.fbcdn.net/a.jpg', 'https://fbcdn.net.jahat.com/a.jpg', 'https://169.254.169.254/x']) await assert.rejects(fetchThumb(u), /tidak diizinkan/);
+});
+
+test('link produk dari CSV orang lain hanya diteruskan bila https ke Shopee', async () => {
+  const jar = await user('j@contoh.com');
+  const target = ['javascript:alert(1)//shopee.co.id', 'https://shopee.co.id.jahat.com/x', 'http://s.shopee.co.id/x', 'https://s.shopee.co.id/abc'];
+  const csv = ['id,label,fanpage,mulai,aktif,link_produk,teks,sidik', ...target.map((t, i) => `10000000000000${i},MANDIRI,Hal ${i},2026-01-01,ya,${t},tes,`)].join('\n');
+  const { id } = (await call(jar, 'POST', '/api/riset/impor', { keyword: 'link', csv })).json();
+  const { rows } = (await call(jar, 'GET', '/api/riset/' + id)).json().hasil;
+  assert.deepEqual(rows.map((a) => a.produk).filter(Boolean), ['https://s.shopee.co.id/abc']);
+});
+
+test('berkas statis: tipe, cache, dan ZIP ekstensi', async () => {
+  const get = (url, headers) => app.inject({ url, headers });
+  const css = await get('/app.css'), font = await get('/fonts/plus-jakarta-sans-latin.woff2'), zip = await get('/ekstensi/riset-radar.zip');
+  assert.match(css.headers['content-type'], /text\/css/); assert.equal((await get('/app.css', { 'if-none-match': css.headers.etag })).statusCode, 304);
+  assert.match(font.headers['cache-control'], /immutable/); assert.match(css.headers['content-security-policy'], /font-src 'self'/);
+  assert.equal(zip.rawPayload.subarray(0, 2).toString(), 'PK');
+  for (const f of ['manifest.json', 'core.js', 'reader.js', 'content.js', 'background.js']) assert.ok(zip.rawPayload.includes('riset-radar/' + f), f);
+  for (const f of ['/src/web.mjs', '/../src/web.mjs', '/%2e%2e/package.json']) assert.equal((await get(f)).statusCode, 404, f);
+});
+
+test('antarmuka di layar HP: daftar, riset, baca hasil, hapus', async () => {
+  await q(`delete from research where source = 'browser'`);
+  const base = await app.listen({ host: '127.0.0.1', port: 0 }), browser = await chromium.launch(), galat = [];
+  try {
+    const p = await (await browser.newContext({ viewport: { width: 390, height: 800 } })).newPage();
+    p.setDefaultTimeout(10000);
+    p.on('pageerror', (e) => galat.push(e.message));
+    p.on('console', (m) => { if (m.type() === 'error' && !/status of 401/.test(m.text())) galat.push(m.text()); }); // termasuk pelanggaran CSP
+    const pas = async (layar) => assert.ok(await p.evaluate(() => document.documentElement.scrollWidth <= innerWidth), layar + ' melebar');
+    await p.goto(base);
+    await p.getByRole('button', { name: 'Buat akun' }).click();
+    await p.getByLabel('Email').fill('ui@contoh.com'); await p.getByLabel('Sandi', { exact: true }).fill('sandi-panjang-1'); await pas('masuk');
+    await p.keyboard.press('Enter');
+    await p.getByText('Belum ada riset.').waitFor(); await pas('beranda');
+    await p.getByLabel('Produk apa yang mau diriset?').fill('tisu'); await p.keyboard.press('Enter');
+    await p.getByText('Sebentar lagi mulai').waitFor(); await pas('antre');
+    const kerja = work({ pause: 700 });
+    await p.waitForFunction(() => +document.querySelector('.radar strong')?.textContent > 0); await pas('berjalan');
+    await p.locator('.iklan').first().waitFor(); await kerja; await pas('hasil');
+    await p.waitForFunction(() => document.querySelector('.sampul img')?.naturalWidth > 0);
+    assert.match(await p.locator('.iklan').first().innerText(), /Boost Shopee[\s\S]*racunemak[\s\S]*Skor 6\/8[\s\S]*45 hari/);
+    await p.getByRole('link', { name: 'Video sama' }).click(); await p.reload(); await p.locator('.grup').first().waitFor();
+    assert.deepEqual(await p.locator('.grup').evaluateAll((g) => g.map((x) => x.querySelectorAll('tbody tr').length)), [4, 3], 'pilihan tampilan bertahan setelah dimuat ulang'); await pas('video');
+    await p.getByRole('button', { name: 'Hapus riset' }).click(); await p.getByRole('dialog').getByRole('button', { name: 'Hapus riset' }).click();
+    await p.getByText('Belum ada riset.').waitFor();
+    assert.deepEqual(galat, []);
+  } finally { await browser.close(); }
 });

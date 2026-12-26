@@ -41,7 +41,10 @@ create table if not exists ads (
   ad_id text not null,
   data jsonb not null,
   primary key (research_id, ad_id)
-);`;
+);
+-- tambahan untuk database yang sudah berjalan
+alter table ads add column if not exists cover bytea;
+alter table research add column if not exists summary jsonb;`;
 
 export async function migrate() {
   const c = await pool.connect();
@@ -51,12 +54,15 @@ export async function migrate() {
   } catch (e) { await c.query('rollback'); throw e; } finally { c.release(); }
 }
 
-export async function saveAds(researchId, ads) {
+/** covers: Map id iklan → JPEG kecil untuk ditampilkan di hasil. */
+export async function saveAds(researchId, ads, covers = new Map()) {
   if (!ads.length) return;
   await pool.query(
-    `insert into ads (research_id, ad_id, data) select $1, x->>'id', x from jsonb_array_elements($2::jsonb) x
-     on conflict (research_id, ad_id) do update set data = excluded.data`,
-    [researchId, JSON.stringify(ads).replaceAll('\\u0000', '')]);
+    `insert into ads (research_id, ad_id, data, cover)
+     select $1, x->>'id', x, c.jpg from jsonb_array_elements($2::jsonb) x
+     left join unnest($3::text[], $4::bytea[]) as c(id, jpg) on c.id = x->>'id'
+     on conflict (research_id, ad_id) do update set data = excluded.data, cover = excluded.cover`,
+    [researchId, JSON.stringify(ads).replaceAll('\\u0000', ''), [...covers.keys()], [...covers.values()]]);
 }
 
 export const COOLDOWN_MIN = 60;

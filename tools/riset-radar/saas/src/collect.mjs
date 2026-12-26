@@ -15,9 +15,13 @@ export function searchUrl({ keyword, scope }, origin = ORIGIN) {
   return `${origin}/ads/library/?${p}`;
 }
 
+const PIXELS = { limitInputPixels: 40e6 };
+/** Sampul kecil (±10 KB) untuk ditampilkan di hasil. Selalu dikodekan ulang, tidak pernah meneruskan berkas asli. */
+export const cover = (buf) => sharp(buf, PIXELS).rotate().resize(270, 360, { fit: 'inside', withoutEnlargement: true }).flatten({ background: '#fff' }).jpeg({ quality: 70, mozjpeg: true }).toBuffer();
+
 /** Sidik jari thumbnail (dHash 64 bit), sama dengan background.js di ekstensi. */
 export async function dhash(buf) {
-  const px = await sharp(buf, { limitInputPixels: 40e6 }).flatten({ background: '#000' }).greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
+  const px = await sharp(buf, PIXELS).flatten({ background: '#000' }).greyscale().resize(9, 8, { fit: 'fill' }).raw().toBuffer();
   if (Math.max(...px) - Math.min(...px) < 16) return '';
   let hex = '';
   for (let y = 0; y < 8; y++) {
@@ -36,8 +40,9 @@ export async function fetchThumb(url) {
 }
 
 /**
- * onProgress({ found, screenshot }) dipanggil tiap putaran; kembalikan false untuk membatalkan.
- * Hasil: { ads, note }.
+ * onProgress({ found, screenshot, step }) dipanggil tiap putaran; kembalikan false untuk membatalkan.
+ * step: 'baca' (menggulir dan membaca) atau 'cocok' (mengambil sampul, mencocokkan video).
+ * Hasil: { ads, covers, note }.
  */
 export async function collect(job, { onProgress = async () => true, origin = ORIGIN, thumb = fetchThumb, pause = 2500, firstWait = 25000 } = {}) {
   const browser = await chromium.launch({ headless: true });
@@ -70,13 +75,13 @@ export async function collect(job, { onProgress = async () => true, origin = ORI
       const wall = await steady(() => !!document.querySelector('input[name="pass"], iframe[src*="captcha"]'));
       // saat membatasi server, Facebook juga bisa menjawab "No ads match" dengan status 4xx: itu bukan hasil kosong
       if (code >= 400 || wall) throw new Blocked(`Facebook menolak atau membatasi browser server ini (status ${code || '?'}${wall ? ', diminta login' : ''}).`);
-      if (/No ads match|(^|[^\d.,])0 results|Tidak ada iklan yang cocok/i.test(text)) return { ads: [], note: 'Facebook menjawab tidak ada iklan. Kalau kata kunci ini umum, server mungkin sedang dibatasi; coba lagi nanti atau pakai impor CSV.' };
+      if (/No ads match|(^|[^\d.,])0 results|Tidak ada iklan yang cocok/i.test(text)) return { ads: [], note: '' };
       throw new Error('Halaman terbuka tetapi tidak ada kartu iklan yang terbaca. Mungkin tampilan Ad Library berubah.');
     }
 
     let stall = 0, note = '';
     while (true) {
-      if ((await onProgress({ found: ads.size, screenshot: await shot() })) === false) return { ads: [], note: 'dibatalkan', cancelled: true };
+      if ((await onProgress({ found: ads.size, screenshot: await shot(), step: 'baca' })) === false) return { ads: [], note: 'dibatalkan', cancelled: true };
       if (ads.size >= job.max_ads) break;
       if (Date.now() - start > LIMIT_MS) { note = 'Berhenti di batas waktu 6 menit.'; break; }
       const before = ads.size;
@@ -95,14 +100,20 @@ export async function collect(job, { onProgress = async () => true, origin = ORI
     }
 
     const list = [...ads.values()];
-    const jobs = list.filter((a) => a.type === 'video' && a.thumb);
+    const jobs = list.filter((a) => a.thumb), covers = new Map();
     let missed = 0;
     for (let i = 0; i < jobs.length; i += 4) {
-      await Promise.all(jobs.slice(i, i + 4).map(async (a) => { try { a.hash = await dhash(await thumb(a.thumb)); } catch { missed++; } }));
-      if ((await onProgress({ found: ads.size })) === false) return { ads: [], note: 'dibatalkan', cancelled: true };
+      if ((await onProgress({ found: ads.size, step: 'cocok' })) === false) return { ads: [], note: 'dibatalkan', cancelled: true };
+      await Promise.all(jobs.slice(i, i + 4).map(async (a) => {
+        try {
+          const buf = await thumb(a.thumb);
+          if (a.type === 'video') a.hash = await dhash(buf);
+          covers.set(a.id, await cover(buf));
+        } catch { missed++; }
+      }));
     }
-    if (missed) note += ` ${missed} sampul video tidak terbaca, jadi tidak ikut dicocokkan.`;
+    if (missed) note += ` ${missed} sampul tidak bisa diambil.`;
     for (const a of list) delete a.thumb;
-    return { ads: list, note: note.trim() };
+    return { ads: list, covers, note: note.trim() };
   } finally { await browser.close(); }
 }

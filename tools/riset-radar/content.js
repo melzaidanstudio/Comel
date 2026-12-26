@@ -52,21 +52,22 @@
   const host = document.createElement('div');
   host.id = 'riset-radar';
   const root = host.attachShadow({ mode: 'open' });
+  const NAMA = { BOOST: 'Boost Shopee', MANDIRI: 'Mandiri', TOKO: 'Toko', SHOPEE: 'Iklan Shopee', LAIN: 'Lainnya' };
   const CSS = `
     :host{all:initial}
-    *{box-sizing:border-box;font-family:Inter,system-ui,sans-serif}
-    .p{position:fixed;right:16px;bottom:16px;width:430px;max-width:calc(100vw - 32px);max-height:72vh;display:flex;flex-direction:column;background:#fff;color:#063b3f;border:1px solid #cfe2df;border-radius:12px;box-shadow:0 12px 40px rgba(6,59,63,.22);z-index:2147483000;font-size:13px;line-height:1.45}
-    header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#063b3f;color:#fff;border-radius:11px 11px 0 0}
-    .min header{border-radius:11px} header b{flex:1;font-size:14px}
-    button{font-size:12px;border:1px solid #cfe2df;background:#fff;color:#063b3f;border-radius:6px;padding:4px 9px;cursor:pointer}
-    button:focus-visible{outline:2px solid #0fa3a3;outline-offset:1px} button.on{background:#063b3f;color:#fff;border-color:#063b3f}
-    .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid #e3eeec}
+    *{box-sizing:border-box;font-family:'Plus Jakarta Sans',system-ui,sans-serif}
+    .p{position:fixed;right:16px;bottom:16px;width:430px;max-width:calc(100vw - 32px);max-height:72vh;display:flex;flex-direction:column;background:#fff5e3;color:#331806;border:1px solid #eacb9c;border-radius:14px;box-shadow:0 12px 40px rgba(51,24,6,.3);z-index:2147483000;font-size:13px;line-height:1.45}
+    header{display:flex;align-items:center;gap:8px;padding:10px 12px;background:#ff8c21;border-radius:13px 13px 0 0}
+    .min header{border-radius:13px} header b{flex:1;font-size:14px}
+    button{font-size:12px;font-weight:600;border:1px solid #a67442;background:#fffdf8;color:#331806;border-radius:7px;padding:4px 9px;cursor:pointer}
+    button:hover{background:#fce8c9} button:focus-visible{outline:2px solid #331806;outline-offset:1px} button.on{background:#331806;color:#fff5e3;border-color:#331806}
+    .bar{display:flex;flex-wrap:wrap;gap:6px;padding:8px 12px;border-bottom:1px solid #eacb9c}
     .list{overflow:auto;padding:2px 12px 10px;min-height:60px}
-    .r{padding:9px 0;border-bottom:1px solid #e3eeec} .t{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
-    .n{font-weight:600;overflow-wrap:anywhere} .m{color:#4f6e6e;font-size:12px;overflow-wrap:anywhere}
-    .l{font-size:10.5px;font-weight:700;padding:1px 6px;border-radius:4px;letter-spacing:.03em}
-    .BOOST{background:#ffb627}.MANDIRI{background:#0b7f7f;color:#fff}.SHOPEE,.TOKO{background:#e3f0ee}.LAIN{background:#eee}
-    a{color:#0b7f7f} .min .bar,.min .list{display:none}`;
+    .r{padding:9px 0;border-bottom:1px solid #eacb9c} .t{display:flex;gap:6px;align-items:baseline;flex-wrap:wrap}
+    .n{font-weight:700;overflow-wrap:anywhere} .m{color:#70492c;font-size:12px;overflow-wrap:anywhere}
+    .l{font-size:11px;font-weight:700;padding:1px 6px;border:1px solid #a67442;border-radius:5px}
+    .BOOST{background:#ff8c21;border-color:#ff8c21}.MANDIRI{background:#331806;border-color:#331806;color:#fff5e3}
+    a{color:#963f03;font-weight:600} .min .bar,.min .list{display:none}`;
   const el = (tag, props = {}, ...kids) => { const e = Object.assign(document.createElement(tag), props); e.append(...kids); return e; };
   const tanggal = (t) => (t == null ? 'tanggal tidak terbaca' : new Date(t).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' }));
   const adUrl = (id) => 'https://www.facebook.com/ads/library/?id=' + id;
@@ -80,7 +81,7 @@
   function adRow(a, pages, why) {
     const d = hari(a);
     return el('div', { className: 'r' },
-      el('div', { className: 't' }, el('span', { className: 'l ' + a.label, textContent: a.label }), el('span', { className: 'n', textContent: a.label === 'BOOST' ? (a.caption ? `${a.caption} (${a.slug})` : a.slug) : a.name || a.slug })),
+      el('div', { className: 't' }, el('span', { className: 'l ' + a.label, textContent: NAMA[a.label] }), el('span', { className: 'n', textContent: a.label === 'BOOST' ? (a.caption ? `${a.caption} (${a.slug})` : a.slug) : a.name || a.slug })),
       el('div', { className: 'm', textContent: [d == null ? 'lama tayang ?' : `${d} hari`, a.active ? 'aktif' : 'berhenti', 'mulai ' + tanggal(a.start), pages > 1 ? `video di ${pages} fanpage` : '', a.variants > 1 ? `${a.variants} variasi` : ''].filter(Boolean).join(' · ') }),
       why?.length ? el('div', { className: 'm', textContent: 'Alasan: ' + why.join(', ') }) : '',
       el('div', { textContent: a.text.slice(0, 110) }),
@@ -126,10 +127,7 @@
       el('div', { className: 'bar' }, btn('Kandidat', tab === 'kandidat', () => { tab = 'kandidat'; }), btn('Video sama', tab === 'video', () => { tab = 'video'; }), btn('Paling lama', tab === 'lama', () => { tab = 'lama'; })),
       el('div', { className: 'bar' },
         btn('Semua', label === 'SEMUA', () => { label = 'SEMUA'; }),
-        btn(`Boost ${count('BOOST')}`, label === 'BOOST', () => { label = 'BOOST'; }),
-        btn(`Mandiri ${count('MANDIRI')}`, label === 'MANDIRI', () => { label = 'MANDIRI'; }),
-        btn(`Toko ${count('TOKO')}`, label === 'TOKO', () => { label = 'TOKO'; }),
-        btn(`Shopee ${count('SHOPEE')}`, label === 'SHOPEE', () => { label = 'SHOPEE'; }),
+        ...['BOOST', 'MANDIRI', 'TOKO', 'SHOPEE'].map((l) => btn(`${NAMA[l]} ${count(l)}`, label === l, () => { label = l; })),
         el('button', { type: 'button', textContent: 'Unduh CSV', onclick: () => exportCsv(list, pages) }),
         btn('Kosongkan', false, () => { ads.clear(); cards.clear(); document.querySelectorAll('[data-radar]').forEach((n) => delete n.dataset.radar); chrome.storage.local.remove(KEY); })),
       body);

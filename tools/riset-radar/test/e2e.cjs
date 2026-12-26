@@ -50,10 +50,10 @@ const server = https.createServer({ key: fs.readFileSync(`${tmp}/k.pem`), cert: 
     await panel.getByText('Riset Radar · 5 iklan').waitFor({ timeout: 15000 });
     await p.evaluate((h) => document.getElementById('g').insertAdjacentHTML('beforeend', h), later); // meniru gulir
     await panel.getByText('Riset Radar · 6 iklan').waitFor({ timeout: 15000 });
-    for (const t of ['Boost 1', 'Mandiri 3', 'Shopee 1']) assert.equal(await panel.getByRole('button', { name: t, exact: true }).count(), 1, t);
+    for (const t of ['Boost Shopee 1', 'Mandiri 3', 'Iklan Shopee 1']) assert.equal(await panel.getByRole('button', { name: t, exact: true }).count(), 1, t);
     await panel.getByText('video di 3 fanpage').first().waitFor({ timeout: 15000 });
     const top = await panel.locator('.r').first().innerText();
-    assert.match(top, /BOOST/); assert.match(top, /racunemak/); assert.match(top, /45 hari/); assert.match(top, /4 variasi/);
+    assert.match(top, /Boost Shopee/); assert.match(top, /racunemak/); assert.match(top, /45 hari/); assert.match(top, /4 variasi/);
     if (process.argv[2]) await p.screenshot({ path: path.join(process.argv[2], 'radar-kandidat.png') });
     await panel.getByRole('button', { name: 'Video sama' }).click();
     assert.equal(await panel.locator('.r').count(), 1, 'thumbnail hitam polos tidak boleh dianggap video sama');

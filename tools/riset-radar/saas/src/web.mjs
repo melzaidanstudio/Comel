@@ -1,15 +1,32 @@
-import { readFileSync } from 'node:fs';
+import { createHash } from 'node:crypto';
+import { readdirSync, readFileSync } from 'node:fs';
+import { extname } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import Fastify from 'fastify';
 import cookie from '@fastify/cookie';
 import { blockedUntil, migrate, one, pool, q, saveAds } from './db.mjs';
 import { closeLogin, DAYS, hashPassword, limiter, login, openLogin, PLANS, userOf } from './auth.mjs';
-import { analyze } from './analyze.mjs';
+import { analyze, summarize } from './analyze.mjs';
 import { adsFromCsv, toCsv } from './csv.mjs';
+import { EXTENSION } from './shared.mjs';
+import { zip } from './zip.mjs';
 
-const file = (f) => readFileSync(new URL('../public/' + f, import.meta.url), 'utf8');
+// ---------- berkas statis: dibaca sekali saat mulai, dilayani dari memori ----------
+const PUBLIC = new URL('../public/', import.meta.url);
+const TYPES = { '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.svg': 'image/svg+xml', '.woff2': 'font/woff2', '.txt': 'text/plain; charset=utf-8', '.zip': 'application/zip' };
+const asset = (name, body) => ({ body, type: TYPES[extname(name)], etag: `"${createHash('sha256').update(body).digest('base64url').slice(0, 20)}"`, cache: name.endsWith('.woff2') ? 'public, max-age=31536000, immutable' : 'no-cache' });
+const assets = new Map(readdirSync(PUBLIC, { recursive: true }).filter((p) => TYPES[extname(p)]).map((p) => ['/' + p, asset(p, readFileSync(new URL(p, PUBLIC)))]));
+assets.set('/ekstensi/riset-radar.zip', asset('riset-radar.zip', zip(EXTENSION)));
+const serve = (f) => (req, rep) => {
+  rep.headers({ 'cache-control': f.cache, etag: f.etag }).type(f.type);
+  return req.headers['if-none-match'] === f.etag ? rep.code(304).send() : rep.send(f.body);
+};
+
 const UUID = /^[0-9a-f]{8}-([0-9a-f]{4}-){3}[0-9a-f]{12}$/;
-const COLS = 'id, keyword, scope, source, max_ads, status, found, note, created_at, started_at, finished_at, screenshot is not null as has_shot';
+// selama berjalan, note berisi langkah kerja browser (lihat worker.mjs)
+const COLS = `id, keyword, scope, source, max_ads, status, found, summary, created_at, finished_at, screenshot is not null as has_shot,
+  case when status = 'berjalan' then '' else note end as note, case when status = 'berjalan' then note end as langkah,
+  floor(extract(epoch from heartbeat_at))::int as versi, greatest(0, floor(extract(epoch from now() - started_at)))::int as detik`;
 
 class Bad extends Error { constructor(msg, statusCode = 400) { super(msg); this.statusCode = statusCode; } }
 
@@ -24,7 +41,7 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
 
   app.addHook('onRequest', async (req, rep) => {
     rep.headers({
-      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
+      'content-security-policy': "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; font-src 'self'; connect-src 'self'; form-action 'self'; base-uri 'none'; frame-ancestors 'none'",
       'x-content-type-options': 'nosniff', 'referrer-policy': 'same-origin', 'cache-control': 'no-store',
     });
     // CSRF: semua perubahan harus datang dari situs ini (Sec-Fetch-Site diisi browser, tidak bisa dipalsukan halaman lain)
@@ -40,11 +57,8 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     rep.code(code).send({ error: hide ? 'Ada kesalahan di server. Coba lagi.' : e.message });
   });
 
-  const html = file('index.html'), css = file('app.css'), js = file('app.js'), icon = file('icon.svg');
-  for (const r of ['/', '/riset/:id']) app.get(r, (_, rep) => rep.type('text/html; charset=utf-8').send(html));
-  app.get('/app.css', (_, rep) => rep.type('text/css; charset=utf-8').send(css));
-  app.get('/app.js', (_, rep) => rep.type('text/javascript; charset=utf-8').send(js));
-  app.get('/icon.svg', (_, rep) => rep.type('image/svg+xml').send(icon));
+  for (const [path, f] of assets) app.get(path, serve(f));
+  for (const page of ['/', '/riset/:id']) app.get(page, serve(assets.get('/index.html')));
   app.get('/sehat', async () => { await one('select 1'); return { ok: true }; });
 
   // ---------- akun ----------
@@ -87,7 +101,7 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     if (!r) throw new Bad('Sesi riset tidak ditemukan.', 404);
     return r;
   };
-  const adsOf = async (id) => (await q('select data from ads where research_id = $1', [id])).map((r) => r.data);
+  const adsOf = async (id) => (await q('select data, cover is not null as sampul from ads where research_id = $1', [id])).map((r) => ({ ...r.data, sampul: r.sampul }));
 
   app.get('/api/saya', async (req) => ({ email: req.user.email, paket: plan(req.user), terpakai: await usedToday(req.user.id), diblokirSampai: await blockedUntil() }));
   app.get('/api/riset', async (req) => q(`select ${COLS} from research where user_id = $1 and deleted_at is null order by created_at desc limit 50`, [req.user.id]));
@@ -95,7 +109,7 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     const keyword = keywordOf(req.body), scope = req.body.scope === 'shopee' ? 'shopee' : 'semua', p = plan(req.user);
     const max = Math.min(p.maxAds, Math.max(10, parseInt(req.body.maxAds, 10) || 60));
     const until = await blockedUntil();
-    if (until) throw new Bad('Facebook sedang menolak browser server. Sesi baru dibuka lagi pukul ' + until.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB. Sementara itu, pakai ekstensi lalu impor CSV.', 503);
+    if (until) throw new Bad('Facebook sedang membatasi server kami. Riset baru bisa dimulai lagi pukul ' + until.toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Jakarta' }) + ' WIB. Sementara itu, pakai ekstensi lalu impor CSV-nya.', 503);
     const c = await pool.connect();
     try { // kunci per pengguna supaya kuota tidak bisa ditembus dengan klik bersamaan
       await c.query('begin'); await c.query('select 1 from users where id = $1 for update', [req.user.id]);
@@ -110,18 +124,28 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     if (!tryImport(req.user.id)) throw new Bad('Terlalu banyak impor. Coba lagi sejam lagi.', 429);
     let ads; try { ads = adsFromCsv(String(req.body.csv || '')); } catch (e) { throw new Bad(e.message); }
     if (!ads.length) throw new Bad('Tidak ada baris iklan yang terbaca di CSV ini.');
-    const r = await one(`insert into research (user_id, keyword, source, max_ads, status, found, started_at, finished_at) values ($1, $2, 'impor', $3, 'selesai', $3, now(), now()) returning id`, [req.user.id, keyword, ads.length]);
+    const r = await one(`insert into research (user_id, keyword, source, max_ads, status, found, summary, started_at, finished_at) values ($1, $2, 'impor', $3, 'selesai', $3, $4, now(), now()) returning id`, [req.user.id, keyword, ads.length, JSON.stringify(summarize(analyze(ads)))]);
     await saveAds(r.id, ads); return r;
   });
   app.get('/api/riset/:id', async (req) => {
     const r = await mine(req);
-    if (r.status === 'antre') r.posisi = (await one(`select count(*)::int as n from research where status in ('antre','berjalan') and source = 'browser' and created_at < $1`, [r.created_at])).n + 1;
+    if (r.status === 'antre') { // tunggu: worker berhenti mengambil antrean selama jeda dari Facebook
+      r.tunggu = await blockedUntil();
+      r.posisi = (await one(`select count(*)::int as n from research where status in ('antre','berjalan') and source = 'browser' and created_at < $1`, [r.created_at])).n + 1;
+    }
     return { riset: r, hasil: r.status === 'selesai' ? analyze(await adsOf(r.id)) : null };
   });
   app.get('/api/riset/:id/layar.jpg', async (req, rep) => {
     const r = await mine(req, 'screenshot');
     if (!r.screenshot) throw new Bad('Belum ada tangkapan layar.', 404);
     return rep.type('image/jpeg').send(r.screenshot);
+  });
+  app.get('/api/riset/:id/sampul/:ad', async (req, rep) => {
+    const { id, ad } = req.params;
+    const r = UUID.test(id) && /^\d{12,20}$/.test(ad) && await one(`select a.cover from ads a join research r on r.id = a.research_id
+      where r.id = $1 and r.user_id = $2 and r.deleted_at is null and a.ad_id = $3 and a.cover is not null`, [id, req.user.id, ad]);
+    if (!r) throw new Bad('Sampul tidak ada.', 404);
+    return rep.type('image/jpeg').header('cache-control', 'private, max-age=31536000, immutable').send(r.cover); // isinya tidak pernah berubah
   });
   app.get('/api/riset/:id/unduh.csv', async (req, rep) => {
     const r = await mine(req);
@@ -136,7 +160,7 @@ export async function build({ publicUrl = process.env.PUBLIC_URL || 'http://loca
     if (['antre', 'berjalan'].includes(r.status)) throw new Bad('Batalkan sesi ini dulu sebelum menghapus.', 409);
     // isinya dihapus; barisnya disimpan kosong supaya kuota harian tidak bisa diakali dengan menghapus
     await q('delete from ads where research_id = $1', [r.id]);
-    await q(`update research set deleted_at = now(), keyword = '', note = '', screenshot = null where id = $1`, [r.id]); return { ok: true };
+    await q(`update research set deleted_at = now(), keyword = '', note = '', screenshot = null, summary = null where id = $1`, [r.id]); return { ok: true };
   });
   return app;
 }

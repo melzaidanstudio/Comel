@@ -4,7 +4,7 @@ ENV NODE_ENV=production
 WORKDIR /app/saas
 COPY saas/package.json saas/package-lock.json ./
 RUN npm ci --omit=dev --no-audit --no-fund
-COPY core.js reader.js /app/
+COPY manifest.json core.js reader.js content.js background.js README.md /app/
 COPY saas/src ./src
 COPY saas/public ./public
 USER pwuser
